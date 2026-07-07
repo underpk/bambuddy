@@ -1802,6 +1802,9 @@ function PrinterCard({
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { hasPermission } = useAuth();
+  const isSidebarCompact = useIsSidebarCompact();
+  // Mobile: status badges collapse into a single info popover (top right of card)
+  const [showInfoPopover, setShowInfoPopover] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteArchives, setDeleteArchives] = useState(true);
@@ -3237,11 +3240,40 @@ function PrinterCard({
                 </p>
               </div>
             </div>
+            {/* Mobile: combined status info button (top right of card) */}
+            {viewMode === 'expanded' && isSidebarCompact && (
+              <button
+                type="button"
+                onClick={() => setShowInfoPopover(open => !open)}
+                className="relative flex-shrink-0 p-2 rounded-lg bg-bambu-dark-tertiary text-bambu-gray hover:text-white active:bg-bambu-dark transition-colors"
+                aria-label={t('printers.status.title', 'Status')}
+                title={t('printers.status.title', 'Status')}
+              >
+                <Info className="w-4 h-4" />
+                {(() => {
+                  const hmsErrors = status?.connected && status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
+                  const dot = !status?.connected
+                    ? 'bg-status-error'
+                    : hmsErrors.some(e => e.severity <= 2)
+                      ? 'bg-status-error'
+                      : hmsErrors.length > 0
+                        ? 'bg-status-warning'
+                        : 'bg-status-ok';
+                  return <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${dot}`} />;
+                })()}
+              </button>
+            )}
           </div>
 
-          {/* Badges row - only in expanded mode */}
-          {viewMode === 'expanded' && (
-            <div className="mt-2">
+          {/* Badges row - desktop inline; on mobile shown as a popover from the info button */}
+          {viewMode === 'expanded' && (!isSidebarCompact || showInfoPopover) && (
+            <>
+            {isSidebarCompact && (
+              <div className="fixed inset-0 z-20" onClick={() => setShowInfoPopover(false)} />
+            )}
+            <div className={isSidebarCompact
+              ? 'absolute right-3 top-14 z-30 max-w-[calc(100%-1.5rem)] rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary p-3 shadow-xl'
+              : 'mt-2'}>
               <div className="flex flex-wrap items-center gap-2">
               {/* Connection status badge (or Maintenance pill when out of service).
                   Defensive: only swap when is_active is EXPLICITLY false. An
@@ -3408,6 +3440,7 @@ function PrinterCard({
               )}
               </div>
             </div>
+            </>
           )}
         </div>
 
@@ -8772,12 +8805,25 @@ export function CustomPrintersPage() {
 
   return (
     <div className={`p-4 md:p-8 ${isSidebarCompact ? 'pb-[84px]' : ''}`}>
-      {/* Mobile: page title + status summary move into the compact top bar */}
+      {/* Mobile: status summary + toolbar menus move into the compact top bar */}
       {isSidebarCompact && document.getElementById('topbar-portal') && createPortal(
-        <CompactStatusBar printers={printers} />,
+        <div className="flex items-center justify-end gap-1.5 min-w-0">
+          <div className="flex-1 min-w-0">
+            <CompactStatusBar printers={printers} />
+          </div>
+          <ToolbarMenu label={t('printers.toolbar.filters', 'Filters')} icon={<Filter className="w-4 h-4" />}>
+            <div className="flex w-48 flex-col gap-2">{renderFilterControls(true)}</div>
+          </ToolbarMenu>
+          <ToolbarMenu label={t('printers.toolbar.view', 'View')} icon={<SlidersHorizontal className="w-4 h-4" />}>
+            <div className="flex w-48 flex-col gap-2">{renderViewControls(true)}</div>
+          </ToolbarMenu>
+          <ToolbarMenu label={t('printers.toolbar.actions', 'Actions')} icon={<MoreHorizontal className="w-4 h-4" />}>
+            <div className="flex w-48 flex-col gap-2">{renderActionControls(true)}</div>
+          </ToolbarMenu>
+        </div>,
         document.getElementById('topbar-portal')!
       )}
-      <div className="space-y-3 mb-6">
+      <div className={isSidebarCompact ? '' : 'space-y-3 mb-6'}>
         <div className={isSidebarCompact ? 'hidden' : ''}>
           <h1 className="text-2xl font-bold text-white flex items-center gap-3">
             <PrinterIcon className="w-7 h-7 text-bambu-green" />
@@ -8785,7 +8831,7 @@ export function CustomPrintersPage() {
           </h1>
           <StatusSummaryBar printers={printers} />
         </div>
-        <div ref={toolbarRef} className="relative flex items-center gap-2">
+        <div ref={toolbarRef} className={`relative items-center gap-2 ${isSidebarCompact ? 'hidden' : 'flex'}`}>
           {/* Only show search bar when printers exist (desktop only) */}
           {!isSidebarCompact && printers && printers.length > 0 && (
             <div className="relative min-w-0 flex-1">
