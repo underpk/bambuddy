@@ -3167,12 +3167,12 @@ function PrinterCard({
           </div>
         </div>
       )}
-      <CardContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
+      <CardContent className={`${cardSize >= 3 ? 'p-5' : ''} ${isSidebarCompact ? 'pt-3' : ''} flex flex-1 flex-col`}>
         {/* Header — on mobile, flex order puts the camera+temps block right after it */}
-        <div className={`${getSpacing()} ${isSidebarCompact ? '-order-2' : ''}`}>
+        <div className={isSidebarCompact ? 'mb-2 -order-2' : getSpacing()}>
           {/* Top row: Image, Name, Menu */}
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className={`flex items-center ${isSidebarCompact ? 'gap-2' : 'gap-3'} min-w-0 flex-1`}>
               {/* Printer Model Image */}
               <img
                 src={getPrinterImage(printer.model)}
@@ -3255,7 +3255,7 @@ function PrinterCard({
               <button
                 type="button"
                 onClick={() => setShowInfoPopover(open => !open)}
-                className="relative flex-shrink-0 p-2 rounded-lg bg-bambu-dark-tertiary text-bambu-gray hover:text-white active:bg-bambu-dark transition-colors"
+                className="relative flex-shrink-0 p-1.5 rounded-lg bg-bambu-dark-tertiary text-bambu-gray hover:text-white active:bg-bambu-dark transition-colors"
                 aria-label={t('printers.status.title', 'Status')}
                 title={t('printers.status.title', 'Status')}
               >
