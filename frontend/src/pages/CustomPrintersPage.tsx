@@ -117,6 +117,7 @@ import { PrintModal } from '../components/PrintModal';
 import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { getAmsLabel, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, isBambuLabSpool } from '../utils/amsHelpers';
 import { getPrinterImage, getWifiStrength, filterCompatibleQueueItems } from '../utils/printer';
+import { useIsSidebarCompact } from '../hooks/useIsSidebarCompact';
 import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
 import { Collapsible } from '../components/Collapsible';
 import { ConnectionDiagnosticModal, DiagnosticChecklist } from '../components/ConnectionDiagnostic';
@@ -7586,6 +7587,180 @@ function PowerDropdownItem({
   );
 }
 
+// Single printer tab button used in both the mobile tab bar and grid overlay
+function PrinterTabButton({
+  printer,
+  isActive,
+  onSelect,
+  className = '',
+}: {
+  printer: Printer;
+  isActive: boolean;
+  onSelect: (id: number) => void;
+  className?: string;
+}) {
+  const queryClient = useQueryClient();
+  const status = queryClient.getQueryData<{
+    connected: boolean;
+    state: string | null;
+    progress?: number | null;
+  }>(['printerStatus', printer.id]);
+  const isConnected = status?.connected ?? false;
+  const isPrinting = isConnected && status?.state === 'RUNNING';
+  const isError = isConnected && status?.state === 'FAILED';
+  const progress = status?.progress || 0;
+
+  const dotColor = !isConnected
+    ? 'bg-gray-500'
+    : isError
+      ? 'bg-red-500'
+      : isPrinting
+        ? 'bg-bambu-green animate-pulse'
+        : 'bg-bambu-green';
+
+  return (
+    <button
+      data-printer-id={printer.id}
+      onClick={() => onSelect(printer.id)}
+      className={`flex flex-col items-center gap-1 py-2 px-3 rounded-lg transition-colors relative ${
+        isActive
+          ? 'bg-bambu-dark-tertiary brightness-125'
+          : 'bg-bambu-dark-secondary active:bg-bambu-dark-tertiary'
+      } ${className}`}
+    >
+      {/* Status dot - top right */}
+      <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${dotColor}`} />
+      {/* Printer icon */}
+      <img
+        src={getPrinterImage(printer.model)}
+        alt=""
+        className="w-7 h-7 object-contain"
+      />
+      {/* Name */}
+      <span className={`text-[11px] leading-tight truncate w-full text-center ${
+        isActive ? 'text-white font-medium' : 'text-bambu-gray'
+      }`}>
+        {printer.name}
+      </span>
+      {/* Progress bar - only when printing */}
+      {isPrinting && (
+        <div className="w-full h-1 rounded-full bg-bambu-dark overflow-hidden mt-0.5">
+          <div
+            className="h-full rounded-full bg-bambu-green transition-all"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      )}
+    </button>
+  );
+}
+
+// Mobile bottom tab bar for switching between printers
+function MobilePrinterTabs({
+  printers,
+  selectedId,
+  onSelect,
+}: {
+  printers: Printer[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+}) {
+  const queryClient = useQueryClient();
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [showGrid, setShowGrid] = useState(false);
+  const [, setStatusTick] = useState(0);
+
+  // Re-render on printer status cache updates so progress bars stay live.
+  // Throttled to one update per animation frame.
+  useEffect(() => {
+    let pending = false;
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] !== 'printerStatus' || pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+        setStatusTick((tick) => tick + 1);
+        pending = false;
+      });
+    });
+    return () => unsubscribe();
+  }, [queryClient]);
+
+  // Auto-scroll to selected tab
+  useEffect(() => {
+    if (!tabsRef.current || selectedId == null) return;
+    const container = tabsRef.current;
+    const activeTab = container.querySelector(`[data-printer-id="${selectedId}"]`) as HTMLElement | null;
+    if (activeTab) {
+      const containerRect = container.getBoundingClientRect();
+      const tabRect = activeTab.getBoundingClientRect();
+      if (tabRect.left < containerRect.left || tabRect.right > containerRect.right) {
+        activeTab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    }
+  }, [selectedId]);
+
+  const showMoreButton = printers.length > 4;
+  // In the tab bar, show first 3 tabs + more button when >4 printers
+  const visiblePrinters = showMoreButton ? printers.slice(0, 3) : printers;
+
+  const handleGridSelect = (id: number) => {
+    onSelect(id);
+    setShowGrid(false);
+  };
+
+  return (
+    <>
+      {/* Grid overlay */}
+      {showGrid && (
+        <>
+          <div className="fixed inset-0 z-40 bg-black/60" onClick={() => setShowGrid(false)} />
+          <div className="fixed bottom-0 left-0 right-0 z-50 bg-bambu-dark border-t border-bambu-dark-tertiary rounded-t-2xl shadow-[0_-4px_12px_rgba(0,0,0,0.4)] px-3 pt-3 pb-4 animate-slide-up">
+            {/* Handle bar */}
+            <div className="flex justify-center mb-3">
+              <div className="w-10 h-1 rounded-full bg-bambu-dark-tertiary" />
+            </div>
+            <div className="grid grid-cols-4 gap-2 max-h-[50vh] overflow-y-auto">
+              {printers.map((printer) => (
+                <PrinterTabButton
+                  key={printer.id}
+                  printer={printer}
+                  isActive={printer.id === selectedId}
+                  onSelect={handleGridSelect}
+                  className="min-w-0"
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Bottom tab bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-bambu-dark border-t border-bambu-dark-tertiary px-2 py-2 shadow-[0_-4px_12px_rgba(0,0,0,0.4)]">
+        <div ref={tabsRef} className="flex gap-2 overflow-x-auto scrollbar-hide">
+          {visiblePrinters.map((printer) => (
+            <PrinterTabButton
+              key={printer.id}
+              printer={printer}
+              isActive={printer.id === selectedId}
+              onSelect={onSelect}
+              className="flex-1 min-w-0"
+            />
+          ))}
+          {showMoreButton && (
+            <button
+              onClick={() => setShowGrid(true)}
+              className="flex flex-col items-center justify-center gap-1 py-2 px-3 rounded-lg bg-bambu-dark-secondary active:bg-bambu-dark-tertiary flex-1 min-w-0"
+            >
+              <LayoutGrid className="w-5 h-5 text-bambu-gray" />
+              <span className="text-[11px] text-bambu-gray">More</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function CustomPrintersPage() {
   const { t } = useTranslation();
   const { resolvedMode, darkAccent, lightAccent } = useTheme();
@@ -7599,6 +7774,16 @@ export function CustomPrintersPage() {
     red: 'bg-red-500 text-white hover:bg-red-400 border-red-400/60',
   }[activeAccent];
   const [showAddModal, setShowAddModal] = useState(false);
+  const isSidebarCompact = useIsSidebarCompact();
+  // Mobile: selected printer tab (persisted across refreshes)
+  const [mobilePrinterId, setMobilePrinterIdRaw] = useState<number | null>(() => {
+    const saved = localStorage.getItem('selectedMobilePrinterId');
+    return saved ? Number(saved) : null;
+  });
+  const setMobilePrinterId = useCallback((id: number) => {
+    setMobilePrinterIdRaw(id);
+    localStorage.setItem('selectedMobilePrinterId', String(id));
+  }, []);
   const [hideDisconnected, setHideDisconnected] = useState(() => {
     return localStorage.getItem('hideDisconnectedPrinters') === 'true';
   });
@@ -8167,6 +8352,14 @@ export function CustomPrintersPage() {
     return sorted;
   }, [filteredPrinters, sortBy, sortAsc, queryClient]);
 
+  // Mobile: auto-select first printer, or keep selection valid
+  useEffect(() => {
+    if (!isSidebarCompact || sortedPrinters.length === 0) return;
+    if (mobilePrinterId === null || !sortedPrinters.find(p => p.id === mobilePrinterId)) {
+      setMobilePrinterId(sortedPrinters[0].id);
+    }
+  }, [isSidebarCompact, sortedPrinters, mobilePrinterId, setMobilePrinterId]);
+
   const selectAll = useCallback(() => {
     setSelectedPrinterIds(new Set(sortedPrinters.map(p => p.id)));
     setIsSelectionMode(true);
@@ -8516,7 +8709,7 @@ export function CustomPrintersPage() {
   );
 
   return (
-    <div className="p-4 md:p-8">
+    <div className={`p-4 md:p-8 ${isSidebarCompact ? 'pb-[84px]' : ''}`}>
       <div className="space-y-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-3">
@@ -8642,8 +8835,8 @@ export function CustomPrintersPage() {
             localStorage.setItem('camWallStatusMode', next);
           }}
         />
-      ) : groupedPrinters ? (
-        /* Grouped view (location, status, or model) */
+      ) : groupedPrinters && !isSidebarCompact ? (
+        /* Grouped view (location, status, or model) — desktop only; mobile uses the tab bar */
         <div className="space-y-6">
           {(() => {
             const keys = sortBy === 'status'
@@ -8741,12 +8934,15 @@ export function CustomPrintersPage() {
         </div>
       ) : (
         /* Regular grid view */
-        <div className={`grid gap-4 ${cardSize >= 3 ? 'gap-6' : ''} ${getGridClasses()}`}>
+        <div className={isSidebarCompact ? '' : `grid gap-4 ${cardSize >= 3 ? 'gap-6' : ''} ${getGridClasses()}`}>
           {sortedPrinters.map((printer) => (
-            <PrinterCard
+            <div
               key={printer.id}
+              className={isSidebarCompact && printer.id !== mobilePrinterId ? 'hidden' : ''}
+            >
+            <PrinterCard
               printer={printer}
-              hideIfDisconnected={hideDisconnected}
+              hideIfDisconnected={isSidebarCompact ? false : hideDisconnected}
               maintenanceInfo={maintenanceByPrinter[printer.id]}
               viewMode={viewMode}
               cardSize={cardSize}
@@ -8782,6 +8978,7 @@ export function CustomPrintersPage() {
               onToggleSelect={toggleSelect}
               onOpenCompactCard={openCompactCard}
             />
+            </div>
           ))}
         </div>
       )}
@@ -8790,7 +8987,7 @@ export function CustomPrintersPage() {
         <button
           type="button"
           onClick={returnToCompactCards}
-          className={`fixed bottom-5 left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium shadow-xl transition-colors ${accentButtonClass}`}
+          className={`fixed ${isSidebarCompact ? 'bottom-[92px]' : 'bottom-5'} left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium shadow-xl transition-colors ${accentButtonClass}`}
           title={t('common.back', 'Back')}
         >
           <ArrowLeft className="w-4 h-4" />
@@ -8867,6 +9064,15 @@ export function CustomPrintersPage() {
           })}
         />
       ))}
+
+      {/* Mobile bottom printer tab bar */}
+      {isSidebarCompact && sortedPrinters.length > 0 && (
+        <MobilePrinterTabs
+          printers={sortedPrinters}
+          selectedId={mobilePrinterId}
+          onSelect={setMobilePrinterId}
+        />
+      )}
     </div>
   );
 }

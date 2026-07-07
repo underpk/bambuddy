@@ -399,6 +399,20 @@ body {
   display: none;
 }
 
+/* Mobile printer grid slide-up animation */
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.25s ease-out;
+}
+
 /* Mobile drawer animation */
 @keyframes slide-in-left {
   from {
