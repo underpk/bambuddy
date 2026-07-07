@@ -3744,9 +3744,15 @@ function PrinterCard({
               const singleNozzleSlot = rightNozzleSlot || leftNozzleSlot;
               const canUseStatusControls = status.connected && hasPermission('printers:control');
               const statusControlTitle = canUseStatusControls ? undefined : t('printers.permission.noControl');
-              const statusControlClass = `relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center transition-colors ${
-                canUseStatusControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
-              }`;
+              // Mobile: temps render inline (icon + label + value on one line) on the
+              // camera overlay bar, matching the old design; desktop keeps the boxes.
+              const statusControlClass = isSidebarCompact
+                ? `relative flex items-center gap-1 px-1.5 py-0.5 transition-colors ${
+                    canUseStatusControls ? 'cursor-pointer' : 'cursor-default opacity-80'
+                  }`
+                : `relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center transition-colors ${
+                    canUseStatusControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
+                  }`;
               // Chamber fan only exists on enclosed Bambu models. Open-frame
               // printers (A1, A1 Mini, A2L, P1P) have no chamber fan — showing
               // the widget there is at best dead UI and at worst suggests a
@@ -3786,7 +3792,7 @@ function PrinterCard({
                   {/* Mobile: camera feed above the status section, temps overlaid
                       on the video as a dark transparent bar. -order-1 lifts the
                       block above the (order-0) status section; header is -order-2. */}
-                  <div className={isSidebarCompact ? 'relative -order-1' : ''}>
+                  <div className={isSidebarCompact ? `relative -order-1 ${cardSize >= 3 ? '-mx-5' : '-mx-6'}` : ''}>
                   {isSidebarCompact && (
                     <InlineCameraFeed
                       printerId={printer.id}
@@ -3796,7 +3802,7 @@ function PrinterCard({
                     />
                   )}
                   <div className={isSidebarCompact
-                    ? 'absolute inset-x-0 bottom-0 z-20 flex items-stretch gap-1.5 overflow-x-auto scrollbar-hide px-1.5 py-1.5 bg-black/60 backdrop-blur-sm rounded-b-lg'
+                    ? 'absolute inset-x-0 bottom-0 z-20 flex items-center justify-evenly gap-2 overflow-x-auto scrollbar-hide px-2 py-1 bg-black/60 backdrop-blur-sm'
                     : 'mt-2 flex items-stretch gap-1.5 flex-wrap'}>
                     {/* Nozzle temp - combined for dual nozzle */}
                     <div
@@ -3806,7 +3812,7 @@ function PrinterCard({
                     >
                       <button
                         type="button"
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors"
+                        className={`${isSidebarCompact ? 'hidden' : ''} absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors`}
                         title={t('printers.heaterHistory.openLabel', 'View heater history')}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -3892,7 +3898,7 @@ function PrinterCard({
                     >
                       <button
                         type="button"
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors"
+                        className={`${isSidebarCompact ? 'hidden' : ''} absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors`}
                         title={t('printers.heaterHistory.openLabel', 'View heater history')}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -3935,7 +3941,7 @@ function PrinterCard({
                         >
                           <button
                             type="button"
-                            className="absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors"
+                            className={`${isSidebarCompact ? 'hidden' : ''} absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors`}
                             title={t('printers.heaterHistory.openLabel', 'View heater history')}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -7750,7 +7756,7 @@ function InlineCameraFeed({
   const streamUrl = withStreamToken(`/api/v1/printers/${printerId}/camera/stream?fps=10&t=${bust}`);
 
   return (
-    <div className="relative mt-2 aspect-video w-full overflow-hidden rounded-lg border border-bambu-dark-tertiary bg-black">
+    <div className="relative mt-2 aspect-video w-full overflow-hidden bg-black">
       {!connected ? (
         <div className="absolute inset-0 flex items-center justify-center bg-bambu-dark/60">
           <WifiOff className="h-8 w-8 text-bambu-gray/70" aria-hidden="true" />
