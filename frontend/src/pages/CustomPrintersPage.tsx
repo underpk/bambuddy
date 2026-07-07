@@ -3533,7 +3533,7 @@ function PrinterCard({
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 mb-2">
+                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-2.5' : ''}`}>
                   <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
                     {t('printers.status.title', 'Status')}
                   </span>
@@ -3600,7 +3600,7 @@ function PrinterCard({
             ) : (
               /* Expanded: Full status section */
               <>
-                <div className="flex items-center gap-2 mb-2">
+                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-2.5' : ''}`}>
                   <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
                     {t('printers.status.title', 'Status')}
                   </span>
