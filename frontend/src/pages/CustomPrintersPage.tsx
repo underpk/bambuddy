@@ -84,10 +84,12 @@ import {
   LineChart as LineChartIcon,
   LayoutGrid,
   MonitorPlay,
+  VideoOff,
+  WifiOff,
 } from 'lucide-react';
 
 import { useNavigate } from 'react-router-dom';
-import { api, discoveryApi, firmwareApi, withStreamToken, ApiError } from '../api/client';
+import { api, discoveryApi, firmwareApi, withStreamToken, getAuthToken, ApiError } from '../api/client';
 import { formatDateOnly, formatETA, formatDuration, parseUTCDate } from '../utils/date';
 import type { Printer, PrinterCreate, PrinterStatus, AMSUnit, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult } from '../api/client';
 import { Card, CardContent } from '../components/Card';
@@ -3175,12 +3177,20 @@ function PrinterCard({
               <img
                 src={getPrinterImage(printer.model)}
                 alt={printer.model || t('common.printer')}
-                className={`object-contain rounded-lg flex-shrink-0 ${getImageSize()}`}
+                className={`object-contain rounded-lg flex-shrink-0 ${isSidebarCompact ? 'w-8 h-8' : getImageSize()}`}
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h3 className={`font-semibold text-white ${getTitleSize()}`}>{printer.name}</h3>
+                    <h3 className={`font-semibold text-white ${isSidebarCompact ? 'text-base truncate' : getTitleSize()}`}>{printer.name}</h3>
+                    {/* Mobile: compact printer info next to the name (nozzle size + print hours) */}
+                    {isSidebarCompact && viewMode === 'expanded' && (
+                      <span className="text-xs text-bambu-gray whitespace-nowrap flex-shrink-0">
+                        {status?.nozzles && status.nozzles[0]?.nozzle_diameter ? `${status.nozzles[0].nozzle_diameter}mm` : ''}
+                        {status?.nozzles && status.nozzles[0]?.nozzle_diameter && maintenanceInfo && maintenanceInfo.total_print_hours > 0 ? ' • ' : ''}
+                        {maintenanceInfo && maintenanceInfo.total_print_hours > 0 ? `${Math.round(maintenanceInfo.total_print_hours)}h` : ''}
+                      </span>
+                    )}
                     {/* Connection indicator dot for compact mode */}
                     {viewMode === 'compact' && (() => {
                       const hmsErrors = status?.connected && status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
@@ -3223,7 +3233,7 @@ function PrinterCard({
                     </button>
                   )}
                 </div>
-                <p className="text-sm text-bambu-gray">
+                <p className={`text-sm text-bambu-gray ${isSidebarCompact ? 'hidden' : ''}`}>
                   {printer.model || 'Unknown Model'}
                   {/* Nozzle Info - only in expanded */}
                   {viewMode === 'expanded' && status?.nozzles && status.nozzles[0]?.nozzle_diameter && (
@@ -4024,6 +4034,16 @@ function PrinterCard({
                 </>
               );
             })()}
+
+            {/* Mobile: inline live camera feed, directly below the temp row */}
+            {isSidebarCompact && viewMode === 'expanded' && (
+              <InlineCameraFeed
+                printerId={printer.id}
+                printerName={printer.name}
+                connected={status?.connected ?? false}
+                rotation={printer.camera_rotation ?? 0}
+              />
+            )}
 
             {viewMode === 'expanded' && showClearPlateButton && (
               <button
@@ -7677,6 +7697,80 @@ function CompactStatusBar({ printers }: { printers: Printer[] | undefined }) {
           <span className="text-white font-medium truncate">{nextName}</span>
           <span className="text-bambu-gray whitespace-nowrap">{Math.round(nextProgress)}% ({formatMin(nextMin)})</span>
         </>
+      )}
+    </div>
+  );
+}
+
+// Inline live camera feed for the mobile card view. Uses the same stream
+// lifecycle as upstream's CameraTile: token-authenticated MJPEG URL and a
+// /camera/stop release on unmount so the backend transcoder doesn't leak.
+function InlineCameraFeed({
+  printerId,
+  printerName,
+  connected,
+  rotation = 0,
+}: {
+  printerId: number;
+  printerName: string;
+  connected: boolean;
+  rotation?: number;
+}) {
+  const { t } = useTranslation();
+  const [bust, setBust] = useState(0);
+  const [errored, setErrored] = useState(false);
+
+  // Release the backend MJPEG transcoder on unmount
+  useEffect(() => {
+    return () => {
+      const headers: Record<string, string> = {};
+      const token = getAuthToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      fetch(`/api/v1/printers/${printerId}/camera/stop`, {
+        method: 'POST',
+        keepalive: true,
+        headers,
+      }).catch(() => {});
+    };
+  }, [printerId]);
+
+  // Reconnect the stream when the printer comes back online
+  useEffect(() => {
+    if (connected) {
+      setErrored(false);
+      setBust((b) => b + 1);
+    }
+  }, [connected]);
+
+  const streamUrl = withStreamToken(`/api/v1/printers/${printerId}/camera/stream?fps=10&t=${bust}`);
+
+  return (
+    <div className="relative mt-2 aspect-video w-full overflow-hidden rounded-lg border border-bambu-dark-tertiary bg-black">
+      {!connected ? (
+        <div className="absolute inset-0 flex items-center justify-center bg-bambu-dark/60">
+          <WifiOff className="h-8 w-8 text-bambu-gray/70" aria-hidden="true" />
+        </div>
+      ) : errored ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/80 text-bambu-gray">
+          <VideoOff className="h-7 w-7" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => { setErrored(false); setBust((b) => b + 1); }}
+            className="text-xs text-bambu-green hover:text-bambu-green-light"
+          >
+            {t('common.retry', 'Retry')}
+          </button>
+        </div>
+      ) : (
+        <img
+          key={bust}
+          src={streamUrl}
+          alt={printerName}
+          draggable={false}
+          className="h-full w-full select-none object-contain"
+          style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
+          onError={() => setErrored(true)}
+        />
       )}
     </div>
   );
