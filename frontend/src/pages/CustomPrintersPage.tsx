@@ -3831,7 +3831,7 @@ function PrinterCard({
                         </>
                       ) : singleNozzleSlot ? (
                         <NozzleSlotHoverCard slot={singleNozzleSlot} index={0} activeStatus filamentName={singleNozzleSlot.filament_id ? filamentInfo?.[singleNozzleSlot.filament_id]?.name : undefined}>
-                          <div className="cursor-default">
+                          <div className={`cursor-default ${isSidebarCompact ? 'flex items-center gap-1' : ''}`}>
                             <p className="text-[9px] text-bambu-gray">{t('printers.temperatures.nozzle')}</p>
                             <p className="text-[11px] text-white">
                               {Math.round(status.temperatures.nozzle || 0)}°C
