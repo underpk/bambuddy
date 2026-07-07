@@ -8916,14 +8916,8 @@ export function CustomPrintersPage() {
           <div className="flex-1 min-w-0">
             <CompactStatusBar printers={printers} />
           </div>
-          <ToolbarMenu label={t('printers.toolbar.filters', 'Filters')} icon={<Filter className="w-4 h-4" />}>
-            <div className="flex w-48 flex-col gap-2">{renderFilterControls(true)}</div>
-          </ToolbarMenu>
           <ToolbarMenu label={t('printers.toolbar.view', 'View')} icon={<SlidersHorizontal className="w-4 h-4" />}>
             <div className="flex w-48 flex-col gap-2">{renderViewControls(true)}</div>
-          </ToolbarMenu>
-          <ToolbarMenu label={t('printers.toolbar.actions', 'Actions')} icon={<MoreHorizontal className="w-4 h-4" />}>
-            <div className="flex w-48 flex-col gap-2">{renderActionControls(true)}</div>
           </ToolbarMenu>
         </div>,
         document.getElementById('topbar-portal')!
