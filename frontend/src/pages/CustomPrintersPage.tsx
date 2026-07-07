@@ -4157,8 +4157,8 @@ function PrinterCard({
                         );
                       })()}
 
-                      {/* Movement — compact badge, popover holds XY, Z, and home controls */}
-                      {(() => {
+                      {/* Movement — compact badge, popover holds XY, Z, and home controls — hidden on mobile */}
+                      {!isSidebarCompact && (() => {
                         const canControl = hasPermission('printers:control');
                         const disabled = isPrinting || !canControl;
                         const bambuIsPlateBelow = true; // positive Z moves plate away from nozzle
