@@ -3616,7 +3616,7 @@ function PrinterCard({
                   const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
 
                   return (
-                    <div className="p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden">
+                    <div className={`p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden ${isSidebarCompact ? 'mb-3' : ''}`}>
                       <button
                         onClick={() => setShowSkipObjectsModal(true)}
                         disabled={!isActivePrint || (status.printable_objects_count ?? 0) < 2 || !hasPermission('printers:control')}
@@ -7778,7 +7778,7 @@ function InlineCameraFeed({
           src={streamUrl}
           alt={printerName}
           draggable={false}
-          className="h-full w-full select-none object-contain"
+          className="h-full w-full select-none object-cover"
           style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
           onError={() => setErrored(true)}
         />
