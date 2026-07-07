@@ -3970,8 +3970,8 @@ function PrinterCard({
                         </div>
                       );
                     })()}
-                    {/* Active nozzle indicator for dual-nozzle printers */}
-                    {isDualNozzle && (
+                    {/* Active nozzle indicator for dual-nozzle printers — hidden on mobile */}
+                    {isDualNozzle && !isSidebarCompact && (
                       <DualNozzleHoverCard
                         leftSlot={leftNozzleSlot}
                         rightSlot={rightNozzleSlot}
