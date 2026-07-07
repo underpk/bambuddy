@@ -3168,8 +3168,8 @@ function PrinterCard({
         </div>
       )}
       <CardContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
-        {/* Header */}
-        <div className={getSpacing()}>
+        {/* Header — on mobile, flex order puts the camera+temps block right after it */}
+        <div className={`${getSpacing()} ${isSidebarCompact ? '-order-2' : ''}`}>
           {/* Top row: Image, Name, Menu */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -3783,7 +3783,21 @@ function PrinterCard({
 
               return (
                 <>
-                  <div className="mt-2 flex items-stretch gap-1.5 flex-wrap">
+                  {/* Mobile: camera feed above the status section, temps overlaid
+                      on the video as a dark transparent bar. -order-1 lifts the
+                      block above the (order-0) status section; header is -order-2. */}
+                  <div className={isSidebarCompact ? 'relative -order-1' : ''}>
+                  {isSidebarCompact && (
+                    <InlineCameraFeed
+                      printerId={printer.id}
+                      printerName={printer.name}
+                      connected={status.connected}
+                      rotation={printer.camera_rotation ?? 0}
+                    />
+                  )}
+                  <div className={isSidebarCompact
+                    ? 'absolute inset-x-0 bottom-0 z-20 flex items-stretch gap-1.5 overflow-x-auto scrollbar-hide px-1.5 py-1.5 bg-black/60 backdrop-blur-sm rounded-b-lg'
+                    : 'mt-2 flex items-stretch gap-1.5 flex-wrap'}>
                     {/* Nozzle temp - combined for dual nozzle */}
                     <div
                       className={statusControlClass}
@@ -3999,6 +4013,7 @@ function PrinterCard({
                       <NozzleRackCard slots={status.nozzle_rack} filamentInfo={filamentInfo} />
                     )}
                   </div>
+                  </div>
                   <div className="mt-2 flex items-center gap-1.5">
                     {fanItems.map(({ key, label, value, Icon, activeClass }) => {
                       const active = value > 0;
@@ -4034,16 +4049,6 @@ function PrinterCard({
                 </>
               );
             })()}
-
-            {/* Mobile: inline live camera feed, directly below the temp row */}
-            {isSidebarCompact && viewMode === 'expanded' && (
-              <InlineCameraFeed
-                printerId={printer.id}
-                printerName={printer.name}
-                connected={status?.connected ?? false}
-                rotation={printer.camera_rotation ?? 0}
-              />
-            )}
 
             {viewMode === 'expanded' && showClearPlateButton && (
               <button
