@@ -7587,6 +7587,68 @@ function PowerDropdownItem({
   );
 }
 
+// Compact one-line status for the mobile top bar: idle count, printing count,
+// and the next printer to finish (name, progress, remaining time)
+function CompactStatusBar({ printers }: { printers: Printer[] | undefined }) {
+  const queryClient = useQueryClient();
+  const [, setCacheTick] = useState(0);
+  useEffect(() => {
+    let pending = false;
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] !== 'printerStatus' || pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+        setCacheTick(t => t + 1);
+        pending = false;
+      });
+    });
+    return () => unsubscribe();
+  }, [queryClient]);
+
+  let idle = 0, printing = 0;
+  let nextName: string | null = null, nextMin: number | null = null, nextProgress = 0;
+  printers?.forEach((printer) => {
+    const status = queryClient.getQueryData<{ connected: boolean; state: string | null; remaining_time: number | null; progress: number | null }>(['printerStatus', printer.id]);
+    if (!status || !status.connected) return;
+    if (status.state === 'RUNNING') {
+      printing++;
+      if (status.remaining_time != null && status.remaining_time > 0 && (nextMin === null || status.remaining_time < nextMin)) {
+        nextMin = status.remaining_time;
+        nextName = printer.name;
+        nextProgress = status.progress || 0;
+      }
+    } else {
+      idle++;
+    }
+  });
+
+  if (!printers?.length) return null;
+
+  const formatMin = (m: number) => m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+
+  return (
+    <div className="flex items-center justify-end gap-2.5 text-xs truncate">
+      <span className="flex items-center gap-1 text-bambu-green">
+        <Box className="w-3.5 h-3.5" />
+        <span className="font-medium">{idle}</span>
+      </span>
+      {printing > 0 && (
+        <span className="flex items-center gap-1 text-blue-400">
+          <Layers className="w-3.5 h-3.5 animate-pulse" />
+          <span className="font-medium">{printing}</span>
+        </span>
+      )}
+      {nextName && nextMin != null && (
+        <>
+          <span className="text-bambu-dark-tertiary">|</span>
+          <span className="text-white font-medium truncate">{nextName}</span>
+          <span className="text-bambu-gray whitespace-nowrap">{Math.round(nextProgress)}% ({formatMin(nextMin)})</span>
+        </>
+      )}
+    </div>
+  );
+}
+
 // Single printer tab button used in both the mobile tab bar and grid overlay
 function PrinterTabButton({
   printer,
@@ -8710,8 +8772,13 @@ export function CustomPrintersPage() {
 
   return (
     <div className={`p-4 md:p-8 ${isSidebarCompact ? 'pb-[84px]' : ''}`}>
+      {/* Mobile: page title + status summary move into the compact top bar */}
+      {isSidebarCompact && document.getElementById('topbar-portal') && createPortal(
+        <CompactStatusBar printers={printers} />,
+        document.getElementById('topbar-portal')!
+      )}
       <div className="space-y-3 mb-6">
-        <div>
+        <div className={isSidebarCompact ? 'hidden' : ''}>
           <h1 className="text-2xl font-bold text-white flex items-center gap-3">
             <PrinterIcon className="w-7 h-7 text-bambu-green" />
             {t('printers.title')}
@@ -8719,8 +8786,8 @@ export function CustomPrintersPage() {
           <StatusSummaryBar printers={printers} />
         </div>
         <div ref={toolbarRef} className="relative flex items-center gap-2">
-          {/* Only show search bar when printers exist */}
-          {printers && printers.length > 0 && (
+          {/* Only show search bar when printers exist (desktop only) */}
+          {!isSidebarCompact && printers && printers.length > 0 && (
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray/50" />
               <input

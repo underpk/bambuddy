@@ -495,6 +495,8 @@ export function Layout() {
             alt="Bambuddy"
             className="h-8 ml-3"
           />
+          {/* Portal target: pages can render compact status info here */}
+          <div id="topbar-portal" className="flex-1 min-w-0 ml-3" />
         </header>
       )}
 
