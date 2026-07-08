@@ -3533,7 +3533,7 @@ function PrinterCard({
               </div>
             ) : (
               <>
-                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-2.5' : ''}`}>
+                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-4' : ''}`}>
                   <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
                     {t('printers.status.title', 'Status')}
                   </span>
@@ -3600,7 +3600,7 @@ function PrinterCard({
             ) : (
               /* Expanded: Full status section */
               <>
-                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-2.5' : ''}`}>
+                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-4' : ''}`}>
                   <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
                     {t('printers.status.title', 'Status')}
                   </span>
@@ -3616,7 +3616,7 @@ function PrinterCard({
                   const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
 
                   return (
-                    <div className={`p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden ${isSidebarCompact ? 'mb-3' : ''}`}>
+                    <div className={`p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden ${isSidebarCompact ? 'mb-4' : ''}`}>
                       <button
                         onClick={() => setShowSkipObjectsModal(true)}
                         disabled={!isActivePrint || (status.printable_objects_count ?? 0) < 2 || !hasPermission('printers:control')}
@@ -4085,7 +4085,7 @@ function PrinterCard({
               const printControlClass = 'flex h-8 w-20 items-center justify-center gap-1 px-2 rounded-lg text-xs font-medium transition-colors';
 
               return (
-                <div className="mt-3">
+                <div className={isSidebarCompact ? 'mt-5' : 'mt-3'}>
                   {/* Section Header */}
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
@@ -4491,7 +4491,7 @@ function PrinterCard({
               };
 
               return (
-                <div className="mt-3">
+                <div className={isSidebarCompact ? 'mt-5' : 'mt-3'}>
                   {/* Section Header */}
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
@@ -4517,7 +4517,7 @@ function PrinterCard({
                       return (
                         <div key={ams.id} style={getAmsCardStyle(4)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             {/* Header: Label + Stats (no icon) */}
-                            <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
+                            <div className="flex w-full min-h-7 items-center justify-between gap-2 px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                 {/* AMS name — hover to see serial, firmware, and edit friendly name */}
                                 <AmsNameHoverCard
@@ -5033,7 +5033,7 @@ function PrinterCard({
                         return (
                           <div key={ams.id} style={htCardStyle} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             {/* Row 1: Label + Nozzle + Drying */}
-                            <div className="flex w-full min-h-7 items-center gap-1.5 rounded-lg bg-bambu-dark-secondary px-2 py-1">
+                            <div className="flex w-full min-h-7 items-center gap-1.5 px-2 py-1">
                               {/* AMS name — hover to see serial, firmware, and edit friendly name */}
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                 <AmsNameHoverCard
@@ -5299,7 +5299,7 @@ function PrinterCard({
                       {/* External spool(s) - grouped in one card like regular AMS */}
                       {status.vt_tray.length > 0 && (
                         <div style={getAmsCardStyle(status.vt_tray.length)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
-                          <div className="flex w-full min-h-7 items-center gap-1.5 rounded-lg bg-bambu-dark-secondary px-2 py-1">
+                          <div className="flex w-full min-h-7 items-center gap-1.5 px-2 py-1">
                             <span className="block min-w-0 flex-1 truncate text-[10px] text-white font-medium">{t('printers.external')}</span>
                           </div>
                           <div className={`grid w-full ${status.vt_tray.length > 1 ? 'grid-cols-[repeat(2,minmax(3.5rem,1fr))]' : 'grid-cols-[minmax(3.5rem,1fr)]'} gap-1`}>
@@ -8909,7 +8909,7 @@ export function CustomPrintersPage() {
   );
 
   return (
-    <div className={`p-4 md:p-8 ${isSidebarCompact ? 'pb-[84px]' : ''}`}>
+    <div className={isSidebarCompact ? 'p-1.5 pb-[84px]' : 'p-4 md:p-8'}>
       {/* Mobile: status summary + toolbar menus move into the compact top bar */}
       {isSidebarCompact && document.getElementById('topbar-portal') && createPortal(
         <div className="flex items-center justify-end gap-1.5 min-w-0">
