@@ -3533,7 +3533,7 @@ function PrinterCard({
               </div>
             ) : (
               <>
-                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-4' : ''}`}>
+                <div className={`${isSidebarCompact ? 'hidden' : 'flex'} items-center gap-2 mb-2`}>
                   <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
                     {t('printers.status.title', 'Status')}
                   </span>
@@ -3600,7 +3600,7 @@ function PrinterCard({
             ) : (
               /* Expanded: Full status section */
               <>
-                <div className={`flex items-center gap-2 mb-2 ${isSidebarCompact ? 'mt-4' : ''}`}>
+                <div className={`${isSidebarCompact ? 'hidden' : 'flex'} items-center gap-2 mb-2`}>
                   <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
                     {t('printers.status.title', 'Status')}
                   </span>
@@ -3616,7 +3616,7 @@ function PrinterCard({
                   const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
 
                   return (
-                    <div className={`p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden ${isSidebarCompact ? 'mb-4' : ''}`}>
+                    <div className={`relative overflow-hidden ${isSidebarCompact ? 'mt-3' : 'p-2 bg-bambu-dark rounded-[10px]'}`}>
                       <button
                         onClick={() => setShowSkipObjectsModal(true)}
                         disabled={!isActivePrint || (status.printable_objects_count ?? 0) < 2 || !hasPermission('printers:control')}
@@ -3646,9 +3646,9 @@ function PrinterCard({
                         <CoverImage
                           url={coverUrl}
                           printName={printName || undefined}
-                          className="w-24 h-24 max-[520px]:w-20 max-[520px]:h-20"
+                          className={isSidebarCompact ? 'w-28 h-28' : 'w-24 h-24 max-[520px]:w-20 max-[520px]:h-20'}
                         />
-                        <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
+                        <div className={`flex ${isSidebarCompact ? 'h-28' : 'h-24 max-[520px]:h-20'} min-w-0 flex-1 flex-col justify-between pt-1`}>
                           <div className="flex min-h-[18px] items-center gap-2 pr-8">
                             <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name)}</p>
                             {plateStatusPill}
@@ -4716,8 +4716,11 @@ function PrinterCard({
                                 // Slot visual content (goes inside hover card)
                                 const slotVisual = (
                                   <div
-                                    className={`relative w-full bg-bambu-dark-secondary rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'ring-2 ring-bambu-green ring-offset-1 ring-offset-bambu-dark' : ''}`}
+                                    className={`relative w-full rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}
                                   >
+                                    {isActive && (
+                                      <span className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-bambu-green pointer-events-none" />
+                                    )}
                                     {activePrintSlotLabel && (
                                       <span
                                         aria-label={t('printers.activeJobSlot.ariaLabel', { n: activePrintSlotIdx + 1 })}
@@ -4988,8 +4991,11 @@ function PrinterCard({
                         // Slot visual content (goes inside hover card)
                         const slotVisual = (
                           <div
-                            className={`relative w-full bg-bambu-dark-secondary rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'ring-2 ring-bambu-green ring-offset-1 ring-offset-bambu-dark' : ''}`}
+                            className={`relative w-full rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}
                           >
+                            {isActive && (
+                              <span className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-bambu-green pointer-events-none" />
+                            )}
                             {htActivePrintSlotLabel && (
                               <span
                                 aria-label={t('printers.activeJobSlot.ariaLabel', { n: htActivePrintSlotIdx + 1 })}
@@ -5365,7 +5371,10 @@ function PrinterCard({
                               const isEmpty = !extTray.tray_type;
                               const emptyKind = getEmptySlotKind(extTray);
                               const extSlotContent = (
-                                <div className={`w-full bg-bambu-dark-secondary rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isExtActive ? 'ring-2 ring-bambu-green ring-offset-1 ring-offset-bambu-dark' : ''}`}>
+                                <div className={`relative w-full rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isExtActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}>
+                                  {isExtActive && (
+                                    <span className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-bambu-green pointer-events-none" />
+                                  )}
                                   {/* Color circle: L/R inside on dual-nozzle external (replaces
                                       the separate Ext-L/Ext-R caption that made the row taller than
                                       regular AMS slots), 1-based slot number on single-nozzle. */}
