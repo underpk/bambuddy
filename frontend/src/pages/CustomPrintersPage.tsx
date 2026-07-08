@@ -3616,7 +3616,7 @@ function PrinterCard({
                   const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
 
                   return (
-                    <div className={`relative overflow-hidden ${isSidebarCompact ? 'mt-3' : 'p-2 bg-bambu-dark rounded-[10px]'}`}>
+                    <div className={`relative overflow-hidden ${isSidebarCompact ? 'mt-5' : 'p-2 bg-bambu-dark rounded-[10px]'}`}>
                       <button
                         onClick={() => setShowSkipObjectsModal(true)}
                         disabled={!isActivePrint || (status.printable_objects_count ?? 0) < 2 || !hasPermission('printers:control')}
@@ -4020,13 +4020,13 @@ function PrinterCard({
                     )}
                   </div>
                   </div>
-                  <div className="mt-2 flex items-center gap-1.5">
+                  <div className={`${isSidebarCompact ? 'mt-4' : 'mt-2'} flex items-center gap-1.5`}>
                     {fanItems.map(({ key, label, value, Icon, activeClass }) => {
                       const active = value > 0;
                       return (
                         <div
                           key={key}
-                          className={`relative px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 min-w-0 flex items-center justify-center gap-1 transition-colors ${
+                          className={`relative px-2 py-1.5 ${isSidebarCompact ? '' : 'bg-bambu-dark'} rounded-lg flex-1 min-w-0 flex items-center justify-center gap-1 transition-colors ${
                             canUseStatusControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
                           }`}
                           title={canUseStatusControls ? label : statusControlTitle}
