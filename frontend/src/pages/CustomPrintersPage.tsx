@@ -4716,7 +4716,7 @@ function PrinterCard({
                                 // Slot visual content (goes inside hover card)
                                 const slotVisual = (
                                   <div
-                                    className={`relative w-full rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}
+                                    className={`relative w-full rounded-lg px-1 py-2 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}
                                   >
                                     {isActive && (
                                       <span className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-bambu-green pointer-events-none" />
@@ -4991,7 +4991,7 @@ function PrinterCard({
                         // Slot visual content (goes inside hover card)
                         const slotVisual = (
                           <div
-                            className={`relative w-full rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}
+                            className={`relative w-full rounded-lg px-1 py-2 text-center ${isEmpty ? 'opacity-50' : ''} ${isActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}
                           >
                             {isActive && (
                               <span className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-bambu-green pointer-events-none" />
@@ -5371,7 +5371,7 @@ function PrinterCard({
                               const isEmpty = !extTray.tray_type;
                               const emptyKind = getEmptySlotKind(extTray);
                               const extSlotContent = (
-                                <div className={`relative w-full rounded-lg p-1 text-center ${isEmpty ? 'opacity-50' : ''} ${isExtActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}>
+                                <div className={`relative w-full rounded-lg px-1 py-2 text-center ${isEmpty ? 'opacity-50' : ''} ${isExtActive ? 'bg-bambu-green/15' : 'bg-bambu-dark-secondary'}`}>
                                   {isExtActive && (
                                     <span className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-bambu-green pointer-events-none" />
                                   )}
