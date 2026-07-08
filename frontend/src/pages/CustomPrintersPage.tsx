@@ -1804,7 +1804,10 @@ function PrinterCard({
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { hasPermission } = useAuth();
-  const isSidebarCompact = useIsSidebarCompact();
+  // Card always renders in the mobile design: desktop shows the same card, just
+  // many of them in the grid. Page-level mobile behavior (single card + bottom
+  // tabs) stays keyed to the real useIsSidebarCompact() in CustomPrintersPage.
+  const isSidebarCompact = true;
   // Mobile: status badges collapse into a single info popover (top right of card)
   const [showInfoPopover, setShowInfoPopover] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
