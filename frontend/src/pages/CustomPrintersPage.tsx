@@ -4026,7 +4026,7 @@ function PrinterCard({
                       return (
                         <div
                           key={key}
-                          className={`relative px-2 py-1.5 ${isSidebarCompact ? '' : 'bg-bambu-dark'} rounded-lg flex-1 min-w-0 flex items-center justify-center gap-1 transition-colors ${
+                          className={`relative px-2 py-1.5 ${isSidebarCompact ? 'bg-bambu-dark-tertiary' : 'bg-bambu-dark'} rounded-lg flex-1 min-w-0 flex items-center justify-center gap-1 transition-colors ${
                             canUseStatusControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
                           }`}
                           title={canUseStatusControls ? label : statusControlTitle}
