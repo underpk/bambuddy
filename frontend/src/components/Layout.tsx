@@ -39,6 +39,7 @@ interface NavItem {
 
 export const defaultNavItems: NavItem[] = [
   { id: 'printers', to: '/', icon: Printer, labelKey: 'nav.printers' },
+  { id: 'printers-original', to: '/printers', icon: Printer, labelKey: 'nav.printersOriginal' },
   { id: 'inventory', to: '/inventory', icon: Disc3, labelKey: 'nav.inventory' },
   { id: 'archives', to: '/archives', icon: Archive, labelKey: 'nav.archives' },
   { id: 'queue', to: '/queue', icon: ListOrdered, labelKey: 'nav.queue' },
@@ -495,6 +496,8 @@ export function Layout() {
             alt="Bambuddy"
             className="h-8 ml-3"
           />
+          {/* Portal target: pages can render compact status info here */}
+          <div id="topbar-portal" className="flex-1 min-w-0 ml-3" />
         </header>
       )}
 

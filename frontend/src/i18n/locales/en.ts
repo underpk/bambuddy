@@ -2,6 +2,7 @@ export default {
   // Navigation
   nav: {
     printers: 'Printers',
+    printersOriginal: 'Printers (Original)',
     archives: 'Archives',
     queue: 'Print Queue',
     shopee: 'Shopee Orders',
