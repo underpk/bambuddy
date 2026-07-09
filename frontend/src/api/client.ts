@@ -3514,6 +3514,11 @@ export interface ShopeeMapping {
   source_name: string | null;
   copies_per_unit: number;
   auto_queue: boolean;
+  filament_type: string | null;
+  filament_color: string | null;
+  filament_color_name: string | null;
+  target_model: string | null;
+  auto_start: boolean;
   created_at: string;
 }
 
@@ -3654,6 +3659,11 @@ export const api = {
     archive_id?: number | null;
     copies_per_unit: number;
     auto_queue: boolean;
+    filament_type?: string | null;
+    filament_color?: string | null;
+    filament_color_name?: string | null;
+    target_model?: string | null;
+    auto_start?: boolean;
   }) => request<ShopeeMapping>('/shopee/mappings', { method: 'POST', body: JSON.stringify(data) }),
   deleteShopeeMapping: (id: number) =>
     request<{ message: string }>(`/shopee/mappings/${id}`, { method: 'DELETE' }),

@@ -18,6 +18,7 @@ from __future__ import annotations
 import email
 import email.header
 import imaplib
+import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -294,6 +295,25 @@ async def _auto_queue_item(
         _logger.warning("Shopee mapping %d points to missing %s", mapping.id, source_desc)
         return 0
 
+    # Filament requirement → scheduler constraints. required_filament_types
+    # narrows candidates to printers with the type loaded; the
+    # force_color_match override additionally requires the exact color, and
+    # the scheduler reports "waiting on PLA (Black)" style reasons otherwise.
+    required_types = json.dumps([mapping.filament_type]) if mapping.filament_type else None
+    overrides = None
+    if mapping.filament_type and mapping.filament_color:
+        overrides = json.dumps(
+            [
+                {
+                    "slot_id": 1,
+                    "type": mapping.filament_type,
+                    "color": mapping.filament_color,
+                    "color_name": mapping.filament_color_name or mapping.filament_color,
+                    "force_color_match": True,
+                }
+            ]
+        )
+
     max_pos = (await db.execute(select(func.max(PrintQueueItem.position)))).scalar() or 0
     count = item.quantity * max(1, mapping.copies_per_unit)
     for i in range(count):
@@ -302,17 +322,25 @@ async def _auto_queue_item(
                 library_file_id=mapping.library_file_id,
                 archive_id=mapping.archive_id,
                 position=max_pos + 1 + i,
-                # Queued jobs wait for a person to press start — a printer with
-                # yesterday's print still on the plate must not fire on its own.
-                manual_start=True,
+                target_model=mapping.target_model,
+                required_filament_types=required_types,
+                filament_overrides=overrides,
+                # auto_start mappings dispatch to a free matching printer on
+                # their own (plate-clear setting still applies); everything
+                # else waits for a person to press start.
+                manual_start=not mapping.auto_start,
             )
         )
     _logger.info(
-        "Shopee order %s: queued %d × %s (%s)",
+        "Shopee order %s: queued %d × %s (%s)%s%s",
         order.order_sn,
         count,
         source_desc,
         item.name[:60],
+        f" [{mapping.filament_type} {mapping.filament_color_name or mapping.filament_color}]"
+        if mapping.filament_type
+        else "",
+        f" -> model {mapping.target_model}" if mapping.target_model else "",
     )
     return count
 

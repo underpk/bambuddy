@@ -108,6 +108,21 @@ class ShopeeProductMapping(Base):
     # Print queue items to create per ordered unit (multi-part products > 1)
     copies_per_unit: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+    # Filament requirement for the queued job. When set, the queue item is
+    # created with required_filament_types + a force_color_match override so
+    # the scheduler only assigns printers with this exact type+color loaded.
+    filament_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    filament_color: Mapped[str | None] = mapped_column(String(9), nullable=True)  # "#RRGGBB"
+    filament_color_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # Printer model for scheduler-based assignment ("X2D", "H2D", ...).
+    # None = job queues unassigned and a person picks the printer.
+    target_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # True = job dispatches automatically to a free matching printer
+    # (respects Bambuddy's plate-clear setting); False = waits for manual start
+    auto_start: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
     # When false the mapping only annotates the order; nothing is queued
     auto_queue: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 

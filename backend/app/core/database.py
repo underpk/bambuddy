@@ -670,6 +670,17 @@ async def run_migrations(conn):
     """
     from sqlalchemy import text
 
+    # Migration: Shopee mapping filament/printer-targeting columns (custom).
+    # Older installs created shopee_product_mappings before these existed.
+    for ddl in (
+        "ALTER TABLE shopee_product_mappings ADD COLUMN filament_type VARCHAR(20)",
+        "ALTER TABLE shopee_product_mappings ADD COLUMN filament_color VARCHAR(9)",
+        "ALTER TABLE shopee_product_mappings ADD COLUMN filament_color_name VARCHAR(50)",
+        "ALTER TABLE shopee_product_mappings ADD COLUMN target_model VARCHAR(50)",
+        "ALTER TABLE shopee_product_mappings ADD COLUMN auto_start BOOLEAN NOT NULL DEFAULT 0",
+    ):
+        await _safe_execute(conn, ddl)
+
     # Migration: Add parent_run_id column to pipeline_runs (#1425 PR C).
     # Links a retry-failed run back to its parent so the dashboard can show
     # "Retry of run #N" inline. Idempotent on both SQLite and Postgres.

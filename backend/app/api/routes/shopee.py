@@ -187,6 +187,12 @@ async def create_mapping(
             detail="Exactly one of library_file_id or archive_id must be set",
         )
 
+    if body.auto_start and not body.target_model:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="auto_start requires a target printer model",
+        )
+
     if body.library_file_id is not None:
         source = (
             await db.execute(select(LibraryFile).where(LibraryFile.id == body.library_file_id))

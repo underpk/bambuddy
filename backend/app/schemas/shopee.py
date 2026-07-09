@@ -53,6 +53,14 @@ class ShopeeMappingCreate(BaseModel):
     archive_id: int | None = None
     copies_per_unit: int = Field(default=1, ge=1, le=50)
     auto_queue: bool = True
+    # Filament requirement for scheduler assignment (both or neither of
+    # type+color make sense; color alone is ignored)
+    filament_type: str | None = Field(default=None, max_length=20)
+    filament_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    filament_color_name: str | None = Field(default=None, max_length=50)
+    # Printer model for auto-assignment; required when auto_start is true
+    target_model: str | None = Field(default=None, max_length=50)
+    auto_start: bool = False
 
 
 class ShopeeMappingResponse(ShopeeMappingCreate):

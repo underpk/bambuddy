@@ -197,6 +197,10 @@ function ShopeeMappingsPanel() {
     queryKey: ['shopee-archives'],
     queryFn: () => api.getArchives(),
   });
+  const { data: printers } = useQuery({
+    queryKey: ['shopee-printers'],
+    queryFn: () => api.getPrinters(),
+  });
 
   const printableFiles = useMemo(
     () => (libraryFiles ?? []).filter((f) => /\.(3mf|gcode)(\.|$)/i.test(f.filename)),
@@ -209,6 +213,17 @@ function ShopeeMappingsPanel() {
   const [sourceKey, setSourceKey] = useState('');
   const [copies, setCopies] = useState(1);
   const [autoQueue, setAutoQueue] = useState(true);
+  const [filamentType, setFilamentType] = useState('');
+  const [filamentColor, setFilamentColor] = useState('#000000');
+  const [colorEnabled, setColorEnabled] = useState(false);
+  const [colorName, setColorName] = useState('');
+  const [targetModel, setTargetModel] = useState('');
+  const [autoStart, setAutoStart] = useState(false);
+
+  const printerModels = useMemo(
+    () => Array.from(new Set((printers ?? []).map((p) => p.model).filter(Boolean))).sort(),
+    [printers]
+  );
 
   const createMutation = useMutation({
     mutationFn: () => {
@@ -220,6 +235,11 @@ function ShopeeMappingsPanel() {
         archive_id: kind === 'arc' ? Number(idStr) : null,
         copies_per_unit: copies,
         auto_queue: autoQueue,
+        filament_type: filamentType || null,
+        filament_color: filamentType && colorEnabled ? filamentColor : null,
+        filament_color_name: filamentType && colorEnabled ? colorName.trim() || null : null,
+        target_model: targetModel || null,
+        auto_start: autoStart && !!targetModel,
       });
     },
     onSuccess: () => {
@@ -228,6 +248,11 @@ function ShopeeMappingsPanel() {
       setMatchVariation('');
       setSourceKey('');
       setCopies(1);
+      setFilamentType('');
+      setColorEnabled(false);
+      setColorName('');
+      setTargetModel('');
+      setAutoStart(false);
       showToast(t('shopee.mappingAdded', 'Mapping added'), 'success');
     },
     onError: (e: Error) => showToast(e.message, 'error'),
@@ -267,11 +292,30 @@ function ShopeeMappingsPanel() {
                     <p className="text-white text-sm font-medium truncate">
                       “{m.match_name}”{m.match_variation ? ` · ${m.match_variation}` : ''}
                     </p>
-                    <p className="text-bambu-gray text-xs truncate">
-                      → {m.source_name ?? `#${m.library_file_id ?? m.archive_id}`} ×{m.copies_per_unit}
-                      {m.auto_queue
-                        ? ` · ${t('shopee.autoQueueOn', 'auto-queue')}`
-                        : ` · ${t('shopee.autoQueueOff', 'annotate only')}`}
+                    <p className="text-bambu-gray text-xs truncate flex items-center gap-1.5 flex-wrap">
+                      <span>
+                        → {m.source_name ?? `#${m.library_file_id ?? m.archive_id}`} ×{m.copies_per_unit}
+                      </span>
+                      {m.filament_type && (
+                        <span className="inline-flex items-center gap-1 bg-bambu-dark-tertiary rounded px-1.5 py-0.5">
+                          {m.filament_color && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-white/30 inline-block"
+                              style={{ backgroundColor: m.filament_color }}
+                            />
+                          )}
+                          {m.filament_type}
+                          {m.filament_color_name ? ` ${m.filament_color_name}` : ''}
+                        </span>
+                      )}
+                      {m.target_model && <span>· {m.target_model}</span>}
+                      <span>
+                        {m.auto_queue
+                          ? m.auto_start
+                            ? `· ${t('shopee.autoStartOn', 'auto-start')}`
+                            : `· ${t('shopee.autoQueueOn', 'auto-queue')}`
+                          : `· ${t('shopee.autoQueueOff', 'annotate only')}`}
+                      </span>
                     </p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => deleteMutation.mutate(m.id)}>
@@ -331,6 +375,68 @@ function ShopeeMappingsPanel() {
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={autoQueue} onChange={(e) => setAutoQueue(e.target.checked)} className="w-4 h-4 accent-bambu-green" />
                 <span className="text-white text-sm">{t('shopee.autoQueue', 'Auto-queue')}</span>
+              </label>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex items-center gap-2">
+              <select className={inputCls} value={filamentType} onChange={(e) => setFilamentType(e.target.value)}>
+                <option value="">{t('shopee.anyFilament', 'Filament: any / from file')}</option>
+                {['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PLA-CF', 'PETG-CF', 'PA-CF'].map((ft) => (
+                  <option key={ft} value={ft}>
+                    {ft}
+                  </option>
+                ))}
+              </select>
+              {filamentType && (
+                <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={colorEnabled}
+                    onChange={(e) => setColorEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-bambu-green"
+                  />
+                  <span className="text-bambu-gray text-xs">{t('shopee.matchColor', 'match color')}</span>
+                </label>
+              )}
+              {filamentType && colorEnabled && (
+                <>
+                  <input
+                    type="color"
+                    value={filamentColor}
+                    onChange={(e) => setFilamentColor(e.target.value)}
+                    className="w-9 h-9 rounded cursor-pointer bg-transparent border border-bambu-dark-tertiary"
+                  />
+                  <input
+                    className={`${inputCls} w-28`}
+                    value={colorName}
+                    onChange={(e) => setColorName(e.target.value)}
+                    placeholder={t('shopee.colorName', 'name (Black)')}
+                  />
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <select className={inputCls} value={targetModel} onChange={(e) => { setTargetModel(e.target.value); if (!e.target.value) setAutoStart(false); }}>
+                <option value="">{t('shopee.anyPrinter', 'Printer: assign manually')}</option>
+                {printerModels.map((pm) => (
+                  <option key={pm} value={pm}>
+                    {t('shopee.anyIdleModel', { defaultValue: 'any idle {{model}}', model: pm })}
+                  </option>
+                ))}
+              </select>
+              <label
+                className={`flex items-center gap-1.5 whitespace-nowrap ${targetModel ? 'cursor-pointer' : 'opacity-40'}`}
+                title={t('shopee.autoStartHint', 'Job starts by itself on a free matching printer (plate-clear setting still applies)')}
+              >
+                <input
+                  type="checkbox"
+                  checked={autoStart}
+                  disabled={!targetModel}
+                  onChange={(e) => setAutoStart(e.target.checked)}
+                  className="w-4 h-4 accent-bambu-green"
+                />
+                <span className="text-bambu-gray text-xs">{t('shopee.autoStart', 'auto-start')}</span>
               </label>
             </div>
           </div>
