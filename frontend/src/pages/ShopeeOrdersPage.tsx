@@ -221,7 +221,7 @@ function ShopeeMappingsPanel() {
   const [autoStart, setAutoStart] = useState(false);
 
   const printerModels = useMemo(
-    () => Array.from(new Set((printers ?? []).map((p) => p.model).filter(Boolean))).sort(),
+    () => Array.from(new Set((printers ?? []).map((p) => p.model).filter((m): m is string => !!m))).sort(),
     [printers]
   );
 
