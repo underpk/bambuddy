@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ChevronDown,
   CircleAlert,
   ExternalLink,
   Palette,
@@ -222,6 +223,61 @@ function useLoadedSpools(): LoadedSpool[] {
   }, [statuses, printers]);
 }
 
+function SpoolPicker({
+  spools,
+  onPick,
+  placeholder,
+}: {
+  spools: LoadedSpool[];
+  onPick: (spool: LoadedSpool) => void;
+  placeholder: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      className="relative flex-1 min-w-40"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-bambu-gray text-sm text-left flex items-center justify-between gap-2 focus:outline-none focus:ring-2 focus:ring-bambu-green/50 focus:border-bambu-green transition-colors"
+      >
+        <span className="truncate">{placeholder}</span>
+        <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul className="absolute z-20 mt-1 w-full max-h-64 overflow-y-auto bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-xl">
+          {spools.length === 0 && (
+            <li className="px-3 py-2 text-bambu-gray text-sm">{t('shopee.noSpoolsLoaded', 'No spools loaded')}</li>
+          )}
+          {spools.map((s) => (
+            <li key={s.key}>
+              <button
+                type="button"
+                className="w-full px-3 py-2 flex items-center gap-2.5 text-sm text-white hover:bg-bambu-dark-tertiary text-left"
+                onClick={() => {
+                  onPick(s);
+                  setOpen(false);
+                }}
+              >
+                <span
+                  className="w-4 h-4 rounded-full border border-white/30 shrink-0"
+                  style={{ backgroundColor: s.color }}
+                />
+                <span className="truncate">{s.label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ─── Color aliases panel ──────────────────────────────────────────────────────
 
 function ShopeeColorAliasPanel() {
@@ -300,21 +356,11 @@ function ShopeeColorAliasPanel() {
               onChange={(e) => setAlias(e.target.value)}
               placeholder={t('shopee.aliasName', 'Color name in orders… (e.g. ดำ)')}
             />
-            <select
-              className={inputCls}
-              value=""
-              onChange={(e) => {
-                const s = spools.find((sp) => sp.key === e.target.value);
-                if (s) setColor(s.color);
-              }}
-            >
-              <option value="">{t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}</option>
-              {spools.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+            <SpoolPicker
+              spools={spools}
+              placeholder={t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}
+              onPick={(s) => setColor(s.color)}
+            />
             <div className="flex items-center gap-2">
               <input
                 type="color"
@@ -605,23 +651,11 @@ function ShopeeMappingsPanel() {
                     onChange={(e) => setColorName(e.target.value)}
                     placeholder={t('shopee.colorName', 'name (Black)')}
                   />
-                  <select
-                    className={`${inputCls} flex-1 min-w-40`}
-                    value=""
-                    onChange={(e) => {
-                      const s = spools.find((sp) => sp.key === e.target.value);
-                      if (s) setFilamentColor(s.color);
-                    }}
-                  >
-                    <option value="">{t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}</option>
-                    {spools
-                      .filter((s) => !filamentType || s.type.toUpperCase() === filamentType.toUpperCase())
-                      .map((s) => (
-                        <option key={s.key} value={s.key}>
-                          {s.label}
-                        </option>
-                      ))}
-                  </select>
+                  <SpoolPicker
+                    spools={spools.filter((s) => !filamentType || s.type.toUpperCase() === filamentType.toUpperCase())}
+                    placeholder={t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}
+                    onPick={(s) => setFilamentColor(s.color)}
+                  />
                   {colorMode === 'variation' && (
                     <span className="text-bambu-gray text-xs w-full">
                       {t(
