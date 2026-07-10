@@ -36,7 +36,8 @@ class ShopeeOrder(Base):
     shipping_fee: Mapped[float | None] = mapped_column(Float, nullable=True)
     total: Mapped[float | None] = mapped_column(Float, nullable=True)
 
-    # new | queued | manual | cancel_requested | shipped | done
+    # new | queued | stock | manual | cancel_requested | shipped | done
+    # ("stock" = every item matched a no-print mapping — ship from stock)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="new", index=True)
 
     # Deep link to the order in Seller Centre
@@ -96,8 +97,9 @@ class ShopeeProductMapping(Base):
     match_name: Mapped[str] = mapped_column(String(255), nullable=False)
     match_variation: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    # Print source: exactly one of library_file_id / archive_id is set —
-    # the print queue accepts either kind
+    # Print source: at most one of library_file_id / archive_id is set —
+    # the print queue accepts either kind. Both NULL = "no print needed"
+    # mapping (stocked item): the order line is annotated, nothing queues.
     library_file_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("library_files.id", ondelete="CASCADE"), nullable=True
     )

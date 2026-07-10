@@ -134,7 +134,28 @@ async def list_orders(
     if status_filter:
         query = query.where(ShopeeOrder.status == status_filter)
     result = await db.execute(query)
-    return result.scalars().all()
+    orders = result.scalars().all()
+
+    # Flag items whose mapping is a "no print needed" one (no print source)
+    noprint_ids = set(
+        (
+            await db.execute(
+                select(ShopeeProductMapping.id).where(
+                    ShopeeProductMapping.library_file_id.is_(None),
+                    ShopeeProductMapping.archive_id.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    out = []
+    for order in orders:
+        resp = ShopeeOrderResponse.model_validate(order)
+        for item in resp.items:
+            item.no_print = item.mapping_id in noprint_ids
+        out.append(resp)
+    return out
 
 
 @router.patch("/orders/{order_id}", response_model=ShopeeOrderResponse)
@@ -181,10 +202,10 @@ async def create_mapping(
     db: AsyncSession = Depends(get_db),
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ):
-    if (body.library_file_id is None) == (body.archive_id is None):
+    if body.library_file_id is not None and body.archive_id is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exactly one of library_file_id or archive_id must be set",
+            detail="Set at most one of library_file_id or archive_id (neither = no print needed)",
         )
 
     if body.auto_start and not body.target_model:
@@ -193,21 +214,63 @@ async def create_mapping(
             detail="auto_start requires a target printer model",
         )
 
-    if body.library_file_id is not None:
+    # No print source = "no print needed" mapping: it only annotates the
+    # order, so drop the queue-only knobs that make no sense without a job.
+    if body.library_file_id is None and body.archive_id is None:
+        source = None
+        body.auto_queue = False
+        body.auto_start = False
+        body.filament_type = None
+        body.filament_color = None
+        body.filament_color_name = None
+        body.target_model = None
+    elif body.library_file_id is not None:
         source = (
             await db.execute(select(LibraryFile).where(LibraryFile.id == body.library_file_id))
         ).scalar_one_or_none()
+        if source is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Print source not found")
     else:
         source = (await db.execute(select(PrintArchive).where(PrintArchive.id == body.archive_id))).scalar_one_or_none()
-    if source is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Print source not found")
+        if source is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Print source not found")
 
     mapping = ShopeeProductMapping(**body.model_dump())
     db.add(mapping)
+    await db.flush()
+
+    # Retro-annotate already-synced orders that are still "new": tag matching
+    # unmapped items with this mapping. No print jobs are queued retroactively
+    # — but when every line of an order is covered by no-print mappings the
+    # order flips to "stock", dropping it out of the to-print bucket.
+    noprint_ids = set(
+        (
+            await db.execute(
+                select(ShopeeProductMapping.id).where(
+                    ShopeeProductMapping.library_file_id.is_(None),
+                    ShopeeProductMapping.archive_id.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    new_orders = (await db.execute(select(ShopeeOrder).where(ShopeeOrder.status == "new"))).scalars().all()
+    for order in new_orders:
+        for item in order.items:
+            if (
+                item.mapping_id is None
+                and body.match_name.lower() in item.name.lower()
+                and (not body.match_variation or body.match_variation.lower() in (item.variation or "").lower())
+            ):
+                item.mapping_id = mapping.id
+        if order.items and all(it.mapping_id in noprint_ids for it in order.items):
+            order.status = "stock"
+
     await db.commit()
     await db.refresh(mapping)
     resp = ShopeeMappingResponse.model_validate(mapping)
-    resp.source_name = source.filename
+    resp.source_name = source.filename if source is not None else None
     return resp
 
 

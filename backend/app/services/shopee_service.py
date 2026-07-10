@@ -273,6 +273,8 @@ async def _auto_queue_item(
         return 0
 
     item.mapping_id = mapping.id
+    if mapping.library_file_id is None and mapping.archive_id is None:
+        return 0  # "no print needed" mapping — stocked item, annotate only
     if not mapping.auto_queue:
         return 0
 
@@ -352,6 +354,7 @@ async def sync_orders(db: AsyncSession, parsed_orders: list[ParsedOrder]) -> dic
     queued = 0
 
     mappings = list((await db.execute(select(ShopeeProductMapping))).scalars().all())
+    noprint_ids = {m.id for m in mappings if m.library_file_id is None and m.archive_id is None}
 
     for parsed in parsed_orders:
         existing = (
@@ -393,6 +396,7 @@ async def sync_orders(db: AsyncSession, parsed_orders: list[ParsedOrder]) -> dic
         await db.flush()
 
         order_queued = 0
+        order_items: list[ShopeeOrderItem] = []
         for p_item in parsed.items:
             item = ShopeeOrderItem(
                 order_id=order.id,
@@ -405,10 +409,14 @@ async def sync_orders(db: AsyncSession, parsed_orders: list[ParsedOrder]) -> dic
             await db.flush()
             item.queued_count = await _auto_queue_item(db, order, item, mappings)
             order_queued += item.queued_count
+            order_items.append(item)
 
         if order_queued:
             order.status = "queued"
             queued += order_queued
+        elif order_items and all(it.mapping_id in noprint_ids for it in order_items):
+            # Every line is a stocked item — nothing to print, just ship it
+            order.status = "stock"
         new_orders += 1
 
     await db.commit()

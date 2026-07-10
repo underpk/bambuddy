@@ -18,13 +18,14 @@ import { useToast } from '../contexts/ToastContext';
 const STATUS_STYLES: Record<string, string> = {
   new: 'bg-bambu-green/20 text-bambu-green',
   queued: 'bg-blue-500/20 text-blue-400',
+  stock: 'bg-teal-500/20 text-teal-400',
   manual: 'bg-amber-500/20 text-amber-400',
   cancel_requested: 'bg-red-500/20 text-red-400',
   shipped: 'bg-purple-500/20 text-purple-400',
   done: 'bg-gray-500/20 text-gray-400',
 };
 
-const ORDER_STATUSES = ['new', 'queued', 'manual', 'cancel_requested', 'shipped', 'done'];
+const ORDER_STATUSES = ['new', 'queued', 'stock', 'manual', 'cancel_requested', 'shipped', 'done'];
 
 function StatusChip({ status }: { status: string }) {
   const { t } = useTranslation();
@@ -225,6 +226,8 @@ function ShopeeMappingsPanel() {
     [printers]
   );
 
+  const noPrint = sourceKey === 'none';
+
   const createMutation = useMutation({
     mutationFn: () => {
       const [kind, idStr] = sourceKey.split(':');
@@ -233,13 +236,13 @@ function ShopeeMappingsPanel() {
         match_variation: matchVariation.trim() || null,
         library_file_id: kind === 'lib' ? Number(idStr) : null,
         archive_id: kind === 'arc' ? Number(idStr) : null,
-        copies_per_unit: copies,
-        auto_queue: autoQueue,
-        filament_type: filamentType || null,
-        filament_color: filamentType && colorEnabled ? filamentColor : null,
-        filament_color_name: filamentType && colorEnabled ? colorName.trim() || null : null,
-        target_model: targetModel || null,
-        auto_start: autoStart && !!targetModel,
+        copies_per_unit: noPrint ? 1 : copies,
+        auto_queue: noPrint ? false : autoQueue,
+        filament_type: noPrint ? null : filamentType || null,
+        filament_color: !noPrint && filamentType && colorEnabled ? filamentColor : null,
+        filament_color_name: !noPrint && filamentType && colorEnabled ? colorName.trim() || null : null,
+        target_model: noPrint ? null : targetModel || null,
+        auto_start: !noPrint && autoStart && !!targetModel,
       });
     },
     onSuccess: () => {
@@ -293,9 +296,13 @@ function ShopeeMappingsPanel() {
                       “{m.match_name}”{m.match_variation ? ` · ${m.match_variation}` : ''}
                     </p>
                     <p className="text-bambu-gray text-xs truncate flex items-center gap-1.5 flex-wrap">
-                      <span>
-                        → {m.source_name ?? `#${m.library_file_id ?? m.archive_id}`} ×{m.copies_per_unit}
-                      </span>
+                      {m.library_file_id == null && m.archive_id == null ? (
+                        <span className="text-teal-400">{t('shopee.noPrintNeeded', 'no print needed — ships from stock')}</span>
+                      ) : (
+                        <span>
+                          → {m.source_name ?? `#${m.library_file_id ?? m.archive_id}`} ×{m.copies_per_unit}
+                        </span>
+                      )}
                       {m.filament_type && (
                         <span className="inline-flex items-center gap-1 bg-bambu-dark-tertiary rounded px-1.5 py-0.5">
                           {m.filament_color && (
@@ -309,13 +316,15 @@ function ShopeeMappingsPanel() {
                         </span>
                       )}
                       {m.target_model && <span>· {m.target_model}</span>}
-                      <span>
-                        {m.auto_queue
-                          ? m.auto_start
-                            ? `· ${t('shopee.autoStartOn', 'auto-start')}`
-                            : `· ${t('shopee.autoQueueOn', 'auto-queue')}`
-                          : `· ${t('shopee.autoQueueOff', 'annotate only')}`}
-                      </span>
+                      {(m.library_file_id != null || m.archive_id != null) && (
+                        <span>
+                          {m.auto_queue
+                            ? m.auto_start
+                              ? `· ${t('shopee.autoStartOn', 'auto-start')}`
+                              : `· ${t('shopee.autoQueueOn', 'auto-queue')}`
+                            : `· ${t('shopee.autoQueueOff', 'annotate only')}`}
+                        </span>
+                      )}
                     </p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => deleteMutation.mutate(m.id)}>
@@ -341,6 +350,7 @@ function ShopeeMappingsPanel() {
             />
             <select className={inputCls} value={sourceKey} onChange={(e) => setSourceKey(e.target.value)}>
               <option value="">{t('shopee.pickFile', 'Choose print file…')}</option>
+              <option value="none">{t('shopee.noPrintOption', '🚫 No print needed (stock item)')}</option>
               {archiveList.length > 0 && (
                 <optgroup label={t('shopee.archives', 'Print archives')}>
                   {archiveList.map((a) => (
@@ -360,7 +370,7 @@ function ShopeeMappingsPanel() {
                 </optgroup>
               )}
             </select>
-            <div className="flex items-center gap-4">
+            <div className={`flex items-center gap-4 ${noPrint ? 'hidden' : ''}`}>
               <div className="flex items-center gap-2">
                 <span className="text-bambu-gray text-xs">{t('shopee.copies', 'Copies/unit')}</span>
                 <input
@@ -378,7 +388,7 @@ function ShopeeMappingsPanel() {
               </label>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${noPrint ? 'hidden' : ''}`}>
             <div className="flex items-center gap-2">
               <select className={inputCls} value={filamentType} onChange={(e) => setFilamentType(e.target.value)}>
                 <option value="">{t('shopee.anyFilament', 'Filament: any / from file')}</option>
@@ -593,6 +603,16 @@ export function ShopeeOrdersPage() {
                                 {item.queued_count > 0 && (
                                   <span className="text-blue-400 text-xs ml-1">
                                     ({t('shopee.queuedJobs', { defaultValue: '{{count}} queued', count: item.queued_count })})
+                                  </span>
+                                )}
+                                {item.no_print && (
+                                  <span className="text-teal-400 text-xs ml-1">
+                                    ({t('shopee.noPrintBadge', 'stock — no print')})
+                                  </span>
+                                )}
+                                {item.queued_count === 0 && !item.no_print && item.mapping_id == null && (
+                                  <span className="text-amber-400 text-xs ml-1">
+                                    ({t('shopee.noMappingBadge', 'no mapping')})
                                   </span>
                                 )}
                               </li>

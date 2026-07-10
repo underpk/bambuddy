@@ -3486,6 +3486,7 @@ export interface ShopeeOrderItem {
   price: number | null;
   queued_count: number;
   mapping_id: number | null;
+  no_print: boolean;
 }
 
 export interface ShopeeOrder {

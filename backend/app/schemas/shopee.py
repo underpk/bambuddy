@@ -15,6 +15,8 @@ class ShopeeOrderItemResponse(BaseModel):
     price: float | None
     queued_count: int
     mapping_id: int | None
+    # True when the matched mapping has no print source ("no print needed")
+    no_print: bool = False
 
     class Config:
         from_attributes = True
@@ -41,14 +43,15 @@ class ShopeeOrderResponse(BaseModel):
 
 
 class ShopeeOrderUpdate(BaseModel):
-    status: str | None = Field(default=None, pattern="^(new|queued|manual|cancel_requested|shipped|done)$")
+    status: str | None = Field(default=None, pattern="^(new|queued|stock|manual|cancel_requested|shipped|done)$")
     notes: str | None = None
 
 
 class ShopeeMappingCreate(BaseModel):
     match_name: str = Field(min_length=1, max_length=255)
     match_variation: str | None = Field(default=None, max_length=255)
-    # Exactly one of the two print sources must be set
+    # At most one of the two print sources may be set; both None = a
+    # "no print needed" mapping (stocked item — annotates, queues nothing)
     library_file_id: int | None = None
     archive_id: int | None = None
     copies_per_unit: int = Field(default=1, ge=1, le=50)
