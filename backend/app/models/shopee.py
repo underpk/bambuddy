@@ -117,6 +117,12 @@ class ShopeeProductMapping(Base):
     filament_color: Mapped[str | None] = mapped_column(String(9), nullable=True)  # "#RRGGBB"
     filament_color_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
+    # True = resolve the color per order from the item variation via the
+    # ShopeeColorAlias table instead of the fixed filament_color above. One
+    # mapping then covers every color variant of a listing; items whose
+    # variation contains no known alias are left unqueued for manual review.
+    color_from_variation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
     # Printer model for scheduler-based assignment ("X2D", "H2D", ...).
     # None = job queues unassigned and a person picks the printer.
     target_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -128,6 +134,26 @@ class ShopeeProductMapping(Base):
     # When false the mapping only annotates the order; nothing is queued
     auto_queue: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class ShopeeColorAlias(Base):
+    """Order-side color name → exact filament color as loaded in the AMS.
+
+    ``alias`` is matched case-insensitively as a substring of the item
+    variation (e.g. "ดำ" in "SLW-30,ดำ"). ``color`` must equal the AMS tray
+    color hex exactly — the scheduler's force_color_match compares
+    normalized hex strings, so pick the value from a loaded spool.
+    """
+
+    __tablename__ = "shopee_color_aliases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    alias: Mapped[str] = mapped_column(String(100), nullable=False)
+    color: Mapped[str] = mapped_column(String(9), nullable=False)  # "#RRGGBB"
+    color_name: Mapped[str | None] = mapped_column(String(50), nullable=True)  # display; defaults to alias
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

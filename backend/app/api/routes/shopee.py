@@ -12,7 +12,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.settings import get_setting, set_setting
@@ -21,9 +21,11 @@ from backend.app.core.database import get_db
 from backend.app.core.encryption import is_encryption_active, mfa_decrypt, mfa_encrypt
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
-from backend.app.models.shopee import ShopeeOrder, ShopeeProductMapping
+from backend.app.models.shopee import ShopeeColorAlias, ShopeeOrder, ShopeeProductMapping
 from backend.app.models.user import User
 from backend.app.schemas.shopee import (
+    ShopeeColorAliasCreate,
+    ShopeeColorAliasResponse,
     ShopeeMappingCreate,
     ShopeeMappingResponse,
     ShopeeOrderResponse,
@@ -136,7 +138,9 @@ async def list_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
-    # Flag items whose mapping is a "no print needed" one (no print source)
+    # Flag items whose mapping is a "no print needed" one (no print source),
+    # and items on color-from-variation mappings whose variation matches no
+    # known color alias (queued via fallback color, or held if none).
     noprint_ids = set(
         (
             await db.execute(
@@ -149,11 +153,24 @@ async def list_orders(
         .scalars()
         .all()
     )
+    cfv_ids = set(
+        (
+            await db.execute(
+                select(ShopeeProductMapping.id).where(ShopeeProductMapping.color_from_variation == True)  # noqa: E712
+            )
+        )
+        .scalars()
+        .all()
+    )
+    aliases = list((await db.execute(select(ShopeeColorAlias))).scalars().all()) if cfv_ids else []
     out = []
     for order in orders:
         resp = ShopeeOrderResponse.model_validate(order)
         for item in resp.items:
             item.no_print = item.mapping_id in noprint_ids
+            if item.mapping_id in cfv_ids:
+                variation_lower = (item.variation or "").lower()
+                item.color_unresolved = not any(a.alias.lower() in variation_lower for a in aliases)
         out.append(resp)
     return out
 
@@ -214,6 +231,12 @@ async def create_mapping(
             detail="auto_start requires a target printer model",
         )
 
+    if body.color_from_variation and not body.filament_type:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="color_from_variation requires a filament type",
+        )
+
     # No print source = "no print needed" mapping: it only annotates the
     # order, so drop the queue-only knobs that make no sense without a job.
     if body.library_file_id is None and body.archive_id is None:
@@ -223,6 +246,7 @@ async def create_mapping(
         body.filament_type = None
         body.filament_color = None
         body.filament_color_name = None
+        body.color_from_variation = False
         body.target_model = None
     elif body.library_file_id is not None:
         source = (
@@ -285,3 +309,46 @@ async def delete_mapping(
     if result.rowcount == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mapping not found")
     return {"message": "Mapping deleted"}
+
+
+@router.get("/color-aliases", response_model=list[ShopeeColorAliasResponse])
+async def list_color_aliases(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    result = await db.execute(select(ShopeeColorAlias).order_by(ShopeeColorAlias.id))
+    return result.scalars().all()
+
+
+@router.post("/color-aliases", response_model=ShopeeColorAliasResponse)
+async def create_color_alias(
+    body: ShopeeColorAliasCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    existing = (
+        await db.execute(select(ShopeeColorAlias).where(func.lower(ShopeeColorAlias.alias) == body.alias.lower()))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"An alias '{existing.alias}' already exists",
+        )
+    alias = ShopeeColorAlias(alias=body.alias.strip(), color=body.color, color_name=body.color_name)
+    db.add(alias)
+    await db.commit()
+    await db.refresh(alias)
+    return alias
+
+
+@router.delete("/color-aliases/{alias_id}")
+async def delete_color_alias(
+    alias_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    result = await db.execute(delete(ShopeeColorAlias).where(ShopeeColorAlias.id == alias_id))
+    await db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alias not found")
+    return {"message": "Alias deleted"}

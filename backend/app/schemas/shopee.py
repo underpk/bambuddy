@@ -17,6 +17,11 @@ class ShopeeOrderItemResponse(BaseModel):
     mapping_id: int | None
     # True when the matched mapping has no print source ("no print needed")
     no_print: bool = False
+    # True when the mapping resolves color from the variation but no alias
+    # matched this item's variation. If queued_count > 0 the mapping's
+    # fallback color was used; if 0 there was no fallback and the item is
+    # held for manual review — add the alias and queue by hand.
+    color_unresolved: bool = False
 
     class Config:
         from_attributes = True
@@ -61,6 +66,10 @@ class ShopeeMappingCreate(BaseModel):
     filament_type: str | None = Field(default=None, max_length=20)
     filament_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     filament_color_name: str | None = Field(default=None, max_length=50)
+    # Resolve color per order from the variation via color aliases; requires
+    # filament_type. filament_color then acts as the fallback when no alias
+    # matches (none set = hold the item unqueued instead).
+    color_from_variation: bool = False
     # Printer model for auto-assignment; required when auto_start is true
     target_model: str | None = Field(default=None, max_length=50)
     auto_start: bool = False
@@ -71,6 +80,22 @@ class ShopeeMappingResponse(ShopeeMappingCreate):
     created_at: datetime
     # Display name of whichever source the mapping points at
     source_name: str | None = None
+
+    class Config:
+        from_attributes = True
+
+
+class ShopeeColorAliasCreate(BaseModel):
+    # Case-insensitive substring matched against the item variation
+    alias: str = Field(min_length=1, max_length=100)
+    # Exact AMS tray color — force_color_match compares normalized hex
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    color_name: str | None = Field(default=None, max_length=50)
+
+
+class ShopeeColorAliasResponse(ShopeeColorAliasCreate):
+    id: int
+    created_at: datetime
 
     class Config:
         from_attributes = True

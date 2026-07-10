@@ -678,6 +678,7 @@ async def run_migrations(conn):
         "ALTER TABLE shopee_product_mappings ADD COLUMN filament_color_name VARCHAR(50)",
         "ALTER TABLE shopee_product_mappings ADD COLUMN target_model VARCHAR(50)",
         "ALTER TABLE shopee_product_mappings ADD COLUMN auto_start BOOLEAN NOT NULL DEFAULT 0",
+        "ALTER TABLE shopee_product_mappings ADD COLUMN color_from_variation BOOLEAN NOT NULL DEFAULT 0",
     ):
         await _safe_execute(conn, ddl)
 

@@ -3,14 +3,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CircleAlert,
   ExternalLink,
+  Palette,
   Plus,
   RefreshCw,
+  Search,
   Settings2,
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { api, type ShopeeMapping, type ShopeeOrder } from '../api/client';
+import { api, type ShopeeColorAlias, type ShopeeMapping, type ShopeeOrder } from '../api/client';
 import { Card, CardContent, CardHeader } from '../components/Card';
 import { Button } from '../components/Button';
 import { useToast } from '../contexts/ToastContext';
@@ -182,6 +184,170 @@ function ShopeeSettingsPanel() {
   );
 }
 
+// ─── Loaded spools (live AMS colors) ──────────────────────────────────────────
+
+interface LoadedSpool {
+  key: string;
+  type: string;
+  color: string; // "#RRGGBB", exactly as the AMS reports it
+  label: string;
+}
+
+function useLoadedSpools(): LoadedSpool[] {
+  const { data: printers } = useQuery({ queryKey: ['shopee-printers'], queryFn: () => api.getPrinters() });
+  const { data: statuses } = useQuery({
+    queryKey: ['shopee-printer-statuses', (printers ?? []).map((p) => p.id).join(',')],
+    enabled: !!printers && printers.length > 0,
+    queryFn: () => Promise.all((printers ?? []).map((p) => api.getPrinterStatus(p.id).catch(() => null))),
+    refetchInterval: 60_000,
+  });
+  return useMemo(() => {
+    const spools: LoadedSpool[] = [];
+    const seen = new Set<string>();
+    (statuses ?? []).forEach((st, i) => {
+      if (!st) return;
+      const printerName = printers?.[i]?.name ?? '';
+      const trays = [...(st.ams ?? []).flatMap((u) => u.tray ?? []), ...(st.vt_tray ?? [])];
+      for (const tr of trays) {
+        if (!tr?.tray_type || !tr?.tray_color) continue;
+        const hex = `#${tr.tray_color.replace('#', '').slice(0, 6).toUpperCase()}`;
+        const key = `${tr.tray_type}|${hex}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const brand = tr.tray_sub_brands ? ` ${tr.tray_sub_brands}` : '';
+        spools.push({ key, type: tr.tray_type, color: hex, label: `${tr.tray_type}${brand} ${hex} — ${printerName}` });
+      }
+    });
+    return spools;
+  }, [statuses, printers]);
+}
+
+// ─── Color aliases panel ──────────────────────────────────────────────────────
+
+function ShopeeColorAliasPanel() {
+  const { t } = useTranslation();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const spools = useLoadedSpools();
+
+  const { data: aliases } = useQuery({ queryKey: ['shopee-color-aliases'], queryFn: () => api.getShopeeColorAliases() });
+
+  const [alias, setAlias] = useState('');
+  const [color, setColor] = useState('#000000');
+  const [colorName, setColorName] = useState('');
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      api.createShopeeColorAlias({ alias: alias.trim(), color, color_name: colorName.trim() || null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['shopee-color-aliases'] });
+      setAlias('');
+      setColorName('');
+      showToast(t('shopee.aliasAdded', 'Color alias added'), 'success');
+    },
+    onError: (e: Error) => showToast(e.message, 'error'),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => api.deleteShopeeColorAlias(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['shopee-color-aliases'] }),
+    onError: (e: Error) => showToast(e.message, 'error'),
+  });
+
+  const inputCls =
+    'w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:outline-none focus:ring-2 focus:ring-bambu-green/50 focus:border-bambu-green transition-colors';
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <Palette className="w-5 h-5 text-bambu-green" />
+          <h3 className="text-white font-semibold">{t('shopee.colorAliases', 'Color names → AMS colors')}</h3>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-4">
+          <p className="text-bambu-gray text-sm">
+            {t(
+              'shopee.colorAliasesHint',
+              'Teach Bambuddy your listing color names. When a mapping uses "color from variation", the color name in the order (e.g. ดำ) resolves to the exact AMS color here — pick it from a loaded spool so the hex matches perfectly.'
+            )}
+          </p>
+
+          {aliases && aliases.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {aliases.map((a: ShopeeColorAlias) => (
+                <span
+                  key={a.id}
+                  className="inline-flex items-center gap-2 bg-bambu-dark-secondary rounded-lg pl-3 pr-1 py-1.5 text-sm text-white"
+                >
+                  <span className="w-3.5 h-3.5 rounded-full border border-white/30 inline-block" style={{ backgroundColor: a.color }} />
+                  “{a.alias}”
+                  {a.color_name && <span className="text-bambu-gray text-xs">{a.color_name}</span>}
+                  <span className="text-bambu-gray text-xs">{a.color}</span>
+                  <Button variant="ghost" size="sm" onClick={() => deleteMutation.mutate(a.id)}>
+                    <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                  </Button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              className={inputCls}
+              value={alias}
+              onChange={(e) => setAlias(e.target.value)}
+              placeholder={t('shopee.aliasName', 'Color name in orders… (e.g. ดำ)')}
+            />
+            <select
+              className={inputCls}
+              value=""
+              onChange={(e) => {
+                const s = spools.find((sp) => sp.key === e.target.value);
+                if (s) setColor(s.color);
+              }}
+            >
+              <option value="">{t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}</option>
+              {spools.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={color}
+                onChange={(e) => setColor(e.target.value.toUpperCase())}
+                className="w-9 h-9 rounded cursor-pointer bg-transparent border border-bambu-dark-tertiary"
+              />
+              <span className="text-bambu-gray text-xs">{color}</span>
+              <input
+                className={`${inputCls} flex-1`}
+                value={colorName}
+                onChange={(e) => setColorName(e.target.value)}
+                placeholder={t('shopee.colorDisplayName', 'Display name (optional, e.g. Black)')}
+              />
+            </div>
+            <div>
+              <Button
+                size="sm"
+                disabled={!alias.trim() || createMutation.isPending}
+                onClick={() => createMutation.mutate()}
+                className="flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                {t('shopee.addAlias', 'Add alias')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ─── Mappings panel ───────────────────────────────────────────────────────────
 
 function ShopeeMappingsPanel() {
@@ -216,10 +382,14 @@ function ShopeeMappingsPanel() {
   const [autoQueue, setAutoQueue] = useState(true);
   const [filamentType, setFilamentType] = useState('');
   const [filamentColor, setFilamentColor] = useState('#000000');
-  const [colorEnabled, setColorEnabled] = useState(false);
+  // none = type only (no color gate — for single-color / color-agnostic items)
+  // fixed = always this exact color; variation = resolve per order via color
+  // aliases, with filamentColor as the fallback when no alias matches
+  const [colorMode, setColorMode] = useState<'none' | 'fixed' | 'variation'>('none');
   const [colorName, setColorName] = useState('');
   const [targetModel, setTargetModel] = useState('');
   const [autoStart, setAutoStart] = useState(false);
+  const spools = useLoadedSpools();
 
   const printerModels = useMemo(
     () => Array.from(new Set((printers ?? []).map((p) => p.model).filter((m): m is string => !!m))).sort(),
@@ -239,8 +409,9 @@ function ShopeeMappingsPanel() {
         copies_per_unit: noPrint ? 1 : copies,
         auto_queue: noPrint ? false : autoQueue,
         filament_type: noPrint ? null : filamentType || null,
-        filament_color: !noPrint && filamentType && colorEnabled ? filamentColor : null,
-        filament_color_name: !noPrint && filamentType && colorEnabled ? colorName.trim() || null : null,
+        filament_color: !noPrint && filamentType && colorMode !== 'none' ? filamentColor : null,
+        filament_color_name: !noPrint && filamentType && colorMode !== 'none' ? colorName.trim() || null : null,
+        color_from_variation: !noPrint && !!filamentType && colorMode === 'variation',
         target_model: noPrint ? null : targetModel || null,
         auto_start: !noPrint && autoStart && !!targetModel,
       });
@@ -252,7 +423,7 @@ function ShopeeMappingsPanel() {
       setSourceKey('');
       setCopies(1);
       setFilamentType('');
-      setColorEnabled(false);
+      setColorMode('none');
       setColorName('');
       setTargetModel('');
       setAutoStart(false);
@@ -312,7 +483,11 @@ function ShopeeMappingsPanel() {
                             />
                           )}
                           {m.filament_type}
-                          {m.filament_color_name ? ` ${m.filament_color_name}` : ''}
+                          {m.color_from_variation
+                            ? ` · ${t('shopee.colorFromVariationChip', 'color from variation')}`
+                            : m.filament_color_name
+                              ? ` ${m.filament_color_name}`
+                              : ''}
                         </span>
                       )}
                       {m.target_model && <span>· {m.target_model}</span>}
@@ -389,32 +564,39 @@ function ShopeeMappingsPanel() {
             </div>
           </div>
           <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${noPrint ? 'hidden' : ''}`}>
-            <div className="flex items-center gap-2">
-              <select className={inputCls} value={filamentType} onChange={(e) => setFilamentType(e.target.value)}>
-                <option value="">{t('shopee.anyFilament', 'Filament: any / from file')}</option>
-                {['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PLA-CF', 'PETG-CF', 'PA-CF'].map((ft) => (
-                  <option key={ft} value={ft}>
-                    {ft}
-                  </option>
-                ))}
-              </select>
-              {filamentType && (
-                <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={colorEnabled}
-                    onChange={(e) => setColorEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-bambu-green"
-                  />
-                  <span className="text-bambu-gray text-xs">{t('shopee.matchColor', 'match color')}</span>
-                </label>
-              )}
-              {filamentType && colorEnabled && (
-                <>
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <select className={inputCls} value={filamentType} onChange={(e) => setFilamentType(e.target.value)}>
+                  <option value="">{t('shopee.anyFilament', 'Filament: any / from file')}</option>
+                  {['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PLA-CF', 'PETG-CF', 'PA-CF'].map((ft) => (
+                    <option key={ft} value={ft}>
+                      {ft}
+                    </option>
+                  ))}
+                </select>
+                {filamentType && (
+                  <select
+                    className={inputCls}
+                    value={colorMode}
+                    onChange={(e) => setColorMode(e.target.value as 'none' | 'fixed' | 'variation')}
+                  >
+                    <option value="none">{t('shopee.colorModeNone', 'Color: any')}</option>
+                    <option value="fixed">{t('shopee.colorModeFixed', 'Color: fixed')}</option>
+                    <option value="variation">{t('shopee.colorModeVariation', 'Color: from variation name')}</option>
+                  </select>
+                )}
+              </div>
+              {filamentType && colorMode !== 'none' && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-bambu-gray text-xs whitespace-nowrap">
+                    {colorMode === 'variation'
+                      ? t('shopee.fallbackColor', 'Fallback color:')
+                      : t('shopee.exactColor', 'Exact color:')}
+                  </span>
                   <input
                     type="color"
                     value={filamentColor}
-                    onChange={(e) => setFilamentColor(e.target.value)}
+                    onChange={(e) => setFilamentColor(e.target.value.toUpperCase())}
                     className="w-9 h-9 rounded cursor-pointer bg-transparent border border-bambu-dark-tertiary"
                   />
                   <input
@@ -423,7 +605,32 @@ function ShopeeMappingsPanel() {
                     onChange={(e) => setColorName(e.target.value)}
                     placeholder={t('shopee.colorName', 'name (Black)')}
                   />
-                </>
+                  <select
+                    className={`${inputCls} flex-1 min-w-40`}
+                    value=""
+                    onChange={(e) => {
+                      const s = spools.find((sp) => sp.key === e.target.value);
+                      if (s) setFilamentColor(s.color);
+                    }}
+                  >
+                    <option value="">{t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}</option>
+                    {spools
+                      .filter((s) => !filamentType || s.type.toUpperCase() === filamentType.toUpperCase())
+                      .map((s) => (
+                        <option key={s.key} value={s.key}>
+                          {s.label}
+                        </option>
+                      ))}
+                  </select>
+                  {colorMode === 'variation' && (
+                    <span className="text-bambu-gray text-xs w-full">
+                      {t(
+                        'shopee.variationColorHint',
+                        'Order color name resolves via your color aliases; unknown names use the fallback color.'
+                      )}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
             <div className="flex items-center gap-3">
@@ -471,14 +678,33 @@ export function ShopeeOrdersPage() {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState<string>('');
+  // Default view shows only orders that need production attention; stock /
+  // shipped / done / cancelled stay hidden unless explicitly selected.
+  const TO_PRINT_STATUSES = ['new', 'queued', 'manual'];
+  const [statusFilter, setStatusFilter] = useState<string>('to_print');
+  const [search, setSearch] = useState('');
   const [showConfig, setShowConfig] = useState(false);
 
+  const serverFilter = statusFilter === 'to_print' || statusFilter === '' ? undefined : statusFilter;
   const { data: orders, isLoading } = useQuery({
-    queryKey: ['shopee-orders', statusFilter],
-    queryFn: () => api.getShopeeOrders(statusFilter || undefined),
+    queryKey: ['shopee-orders', serverFilter ?? 'all'],
+    queryFn: () => api.getShopeeOrders(serverFilter),
     refetchInterval: 60_000,
   });
+
+  const searchLower = search.trim().toLowerCase();
+  const visibleOrders = (orders ?? [])
+    .filter((o) => statusFilter !== 'to_print' || TO_PRINT_STATUSES.includes(o.status))
+    .filter(
+      (o) =>
+        !searchLower ||
+        o.order_sn.toLowerCase().includes(searchLower) ||
+        (o.buyer_username ?? '').toLowerCase().includes(searchLower) ||
+        o.items.some(
+          (it) =>
+            it.name.toLowerCase().includes(searchLower) || (it.variation ?? '').toLowerCase().includes(searchLower)
+        )
+    );
 
   const syncMutation = useMutation({
     mutationFn: () => api.shopeeSyncNow(),
@@ -515,12 +741,22 @@ export function ShopeeOrdersPage() {
             {t('shopee.newCount', { defaultValue: '{{count}} new', count: newCount })}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <Search className="w-4 h-4 text-bambu-gray absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('shopee.searchOrders', 'Filter product / order…')}
+              className="pl-8 pr-3 py-2 w-44 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder-bambu-gray focus:outline-none focus:border-bambu-green"
+            />
+          </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none"
           >
+            <option value="to_print">{t('shopee.toPrint', '🖨 To print')}</option>
             <option value="">{t('shopee.allStatuses', 'All statuses')}</option>
             {ORDER_STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -542,7 +778,10 @@ export function ShopeeOrdersPage() {
       {showConfig && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <ShopeeSettingsPanel />
-          <ShopeeMappingsPanel />
+          <ShopeeColorAliasPanel />
+          <div className="lg:col-span-2">
+            <ShopeeMappingsPanel />
+          </div>
         </div>
       )}
 
@@ -550,10 +789,14 @@ export function ShopeeOrdersPage() {
         <CardContent>
           {isLoading ? (
             <p className="text-bambu-gray text-sm py-8 text-center">{t('common.loading')}</p>
-          ) : !orders || orders.length === 0 ? (
+          ) : visibleOrders.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <ShoppingBag className="w-10 h-10 text-bambu-gray mx-auto" />
-              <p className="text-bambu-gray">{t('shopee.empty', 'No orders yet — configure email polling and press Sync now.')}</p>
+              <p className="text-bambu-gray">
+                {!orders || orders.length === 0
+                  ? t('shopee.empty', 'No orders yet — configure email polling and press Sync now.')
+                  : t('shopee.emptyFiltered', 'Nothing matches this view — change the filter or search.')}
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -570,7 +813,7 @@ export function ShopeeOrdersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {orders.map((order) => (
+                  {visibleOrders.map((order) => (
                     <tr key={order.id} className="border-b border-bambu-dark-tertiary/50 align-top">
                       <td className="py-3 pr-4 whitespace-nowrap">
                         {order.seller_center_url ? (
@@ -608,6 +851,15 @@ export function ShopeeOrdersPage() {
                                 {item.no_print && (
                                   <span className="text-teal-400 text-xs ml-1">
                                     ({t('shopee.noPrintBadge', 'stock — no print')})
+                                  </span>
+                                )}
+                                {item.color_unresolved && (
+                                  <span className="text-rose-400 text-xs ml-1">
+                                    (
+                                    {item.queued_count > 0
+                                      ? t('shopee.fallbackColorBadge', 'fallback color — add alias')
+                                      : t('shopee.unknownColorBadge', 'unknown color — not queued')}
+                                    )
                                   </span>
                                 )}
                                 {item.queued_count === 0 && !item.no_print && item.mapping_id == null && (

@@ -3487,6 +3487,7 @@ export interface ShopeeOrderItem {
   queued_count: number;
   mapping_id: number | null;
   no_print: boolean;
+  color_unresolved: boolean;
 }
 
 export interface ShopeeOrder {
@@ -3518,8 +3519,17 @@ export interface ShopeeMapping {
   filament_type: string | null;
   filament_color: string | null;
   filament_color_name: string | null;
+  color_from_variation: boolean;
   target_model: string | null;
   auto_start: boolean;
+  created_at: string;
+}
+
+export interface ShopeeColorAlias {
+  id: number;
+  alias: string;
+  color: string;
+  color_name: string | null;
   created_at: string;
 }
 
@@ -3663,11 +3673,17 @@ export const api = {
     filament_type?: string | null;
     filament_color?: string | null;
     filament_color_name?: string | null;
+    color_from_variation?: boolean;
     target_model?: string | null;
     auto_start?: boolean;
   }) => request<ShopeeMapping>('/shopee/mappings', { method: 'POST', body: JSON.stringify(data) }),
   deleteShopeeMapping: (id: number) =>
     request<{ message: string }>(`/shopee/mappings/${id}`, { method: 'DELETE' }),
+  getShopeeColorAliases: () => request<ShopeeColorAlias[]>('/shopee/color-aliases'),
+  createShopeeColorAlias: (data: { alias: string; color: string; color_name?: string | null }) =>
+    request<ShopeeColorAlias>('/shopee/color-aliases', { method: 'POST', body: JSON.stringify(data) }),
+  deleteShopeeColorAlias: (id: number) =>
+    request<{ message: string }>(`/shopee/color-aliases/${id}`, { method: 'DELETE' }),
 
   // 2FA - TOTP
   setupTOTP: () => request<TOTPSetupResponse>('/auth/2fa/totp/setup', { method: 'POST' }),

@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.models.shopee import ShopeeOrder, ShopeeOrderItem, ShopeeProductMapping
+from backend.app.models.shopee import ShopeeColorAlias, ShopeeOrder, ShopeeOrderItem, ShopeeProductMapping
 
 _logger = logging.getLogger(__name__)
 
@@ -255,7 +255,11 @@ def fetch_shopee_emails(
 
 
 async def _auto_queue_item(
-    db: AsyncSession, order: ShopeeOrder, item: ShopeeOrderItem, mappings: list[ShopeeProductMapping]
+    db: AsyncSession,
+    order: ShopeeOrder,
+    item: ShopeeOrderItem,
+    mappings: list[ShopeeProductMapping],
+    aliases: list[ShopeeColorAlias],
 ) -> int:
     """Create print-queue entries for a matched order item; returns count queued."""
     name_lower = item.name.lower()
@@ -301,16 +305,44 @@ async def _auto_queue_item(
     # narrows candidates to printers with the type loaded; the
     # force_color_match override additionally requires the exact color, and
     # the scheduler reports "waiting on PLA (Black)" style reasons otherwise.
+    color = mapping.filament_color
+    color_name = mapping.filament_color_name
+    if mapping.color_from_variation and mapping.filament_type:
+        alias = next((a for a in aliases if a.alias.lower() in variation_lower), None)
+        if alias is not None:
+            color = alias.color
+            color_name = alias.color_name or alias.alias
+        elif color is None:
+            # No alias matched and no fallback color configured — hold the
+            # item for manual review rather than printing a guess.
+            _logger.warning(
+                "Shopee order %s: no color alias matches variation %r for %r and mapping %d has no "
+                "fallback color — item left unqueued",
+                order.order_sn,
+                item.variation,
+                item.name[:60],
+                mapping.id,
+            )
+            return 0
+        else:
+            _logger.info(
+                "Shopee order %s: no color alias matches variation %r — using mapping %d fallback color %s",
+                order.order_sn,
+                item.variation,
+                mapping.id,
+                color_name or color,
+            )
+
     required_types = json.dumps([mapping.filament_type]) if mapping.filament_type else None
     overrides = None
-    if mapping.filament_type and mapping.filament_color:
+    if mapping.filament_type and color:
         overrides = json.dumps(
             [
                 {
                     "slot_id": 1,
                     "type": mapping.filament_type,
-                    "color": mapping.filament_color,
-                    "color_name": mapping.filament_color_name or mapping.filament_color,
+                    "color": color,
+                    "color_name": color_name or color,
                     "force_color_match": True,
                 }
             ]
@@ -339,9 +371,7 @@ async def _auto_queue_item(
         count,
         source_desc,
         item.name[:60],
-        f" [{mapping.filament_type} {mapping.filament_color_name or mapping.filament_color}]"
-        if mapping.filament_type
-        else "",
+        f" [{mapping.filament_type} {color_name or color}]" if mapping.filament_type else "",
         f" -> model {mapping.target_model}" if mapping.target_model else "",
     )
     return count
@@ -354,6 +384,7 @@ async def sync_orders(db: AsyncSession, parsed_orders: list[ParsedOrder]) -> dic
     queued = 0
 
     mappings = list((await db.execute(select(ShopeeProductMapping))).scalars().all())
+    aliases = list((await db.execute(select(ShopeeColorAlias))).scalars().all())
     noprint_ids = {m.id for m in mappings if m.library_file_id is None and m.archive_id is None}
 
     for parsed in parsed_orders:
@@ -407,7 +438,7 @@ async def sync_orders(db: AsyncSession, parsed_orders: list[ParsedOrder]) -> dic
             )
             db.add(item)
             await db.flush()
-            item.queued_count = await _auto_queue_item(db, order, item, mappings)
+            item.queued_count = await _auto_queue_item(db, order, item, mappings, aliases)
             order_queued += item.queued_count
             order_items.append(item)
 
