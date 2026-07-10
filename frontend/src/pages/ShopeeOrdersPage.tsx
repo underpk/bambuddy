@@ -203,8 +203,9 @@ function useLoadedSpools(): LoadedSpool[] {
     refetchInterval: 60_000,
   });
   return useMemo(() => {
-    const spools: LoadedSpool[] = [];
-    const seen = new Set<string>();
+    // One entry per type+color, listing every printer that has it loaded —
+    // deduping to a single printer name hides where else the spool lives.
+    const byKey = new Map<string, { type: string; color: string; printers: string[] }>();
     (statuses ?? []).forEach((st, i) => {
       if (!st) return;
       const printerName = printers?.[i]?.name ?? '';
@@ -213,13 +214,17 @@ function useLoadedSpools(): LoadedSpool[] {
         if (!tr?.tray_type || !tr?.tray_color) continue;
         const hex = `#${tr.tray_color.replace('#', '').slice(0, 6).toUpperCase()}`;
         const key = `${tr.tray_type}|${hex}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const brand = tr.tray_sub_brands ? ` ${tr.tray_sub_brands}` : '';
-        spools.push({ key, type: tr.tray_type, color: hex, label: `${tr.tray_type}${brand} ${hex} — ${printerName}` });
+        const entry = byKey.get(key) ?? { type: tr.tray_type, color: hex, printers: [] };
+        if (printerName && !entry.printers.includes(printerName)) entry.printers.push(printerName);
+        byKey.set(key, entry);
       }
     });
-    return spools;
+    return Array.from(byKey.entries()).map(([key, e]) => ({
+      key,
+      type: e.type,
+      color: e.color,
+      label: `${e.type} ${e.color} — ${e.printers.join(', ')}`,
+    }));
   }, [statuses, printers]);
 }
 
