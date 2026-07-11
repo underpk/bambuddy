@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { api, type ShopeeColorAlias, type ShopeeMapping, type ShopeeOrder } from '../api/client';
+import { api, type Archive, type ShopeeColorAlias, type ShopeeMapping, type ShopeeOrder } from '../api/client';
 import { Card, CardContent, CardHeader } from '../components/Card';
 import { Button } from '../components/Button';
 import { useToast } from '../contexts/ToastContext';
@@ -400,9 +400,112 @@ function ShopeeColorAliasPanel() {
   );
 }
 
+// ─── Smart mapping draft ──────────────────────────────────────────────────────
+
+export interface MappingDraft {
+  matchName: string;
+  matchVariation: string;
+  sourceKey: string;
+  filamentType: string;
+  colorMode: 'none' | 'fixed' | 'variation';
+  filamentColor: string;
+  colorName: string;
+  targetModel: string;
+}
+
+// Keep latin alphanumerics and Thai characters; drop separators so
+// "SLW-30" and "SLW30_X2D" normalize to comparable strings.
+const normalizeToken = (s: string) => s.toLowerCase().replace(/[^a-z0-9฀-๿]+/g, '');
+
+/** Guess a mapping from an unmapped order item: trim the product name's
+ * compatibility boilerplate, split the color off the variation, and pick the
+ * archive whose filename best matches the variation/model tokens. The result
+ * prefills the mapping form — the user reviews and presses Add. */
+function draftMappingFromItem(
+  item: ShopeeOrder['items'][number],
+  aliases: ShopeeColorAlias[],
+  archives: Archive[]
+): MappingDraft {
+  // "Anemone Guard สำหรับเครื่อง Jebao SLW-5 / ..." → "Anemone Guard"
+  let matchName = item.name;
+  for (const tok of [' สำหรับ', ' for ', ' For ', ' FOR ']) {
+    const i = matchName.indexOf(tok);
+    if (i > 2) {
+      matchName = matchName.slice(0, i);
+      break;
+    }
+  }
+  matchName = matchName.trim();
+
+  // Variation format is "model,color" — strip the color segment
+  let matchVariation = (item.variation ?? '').trim();
+  let hadColor = false;
+  if (matchVariation.includes(',')) {
+    const idx = matchVariation.lastIndexOf(',');
+    matchVariation = matchVariation.slice(0, idx).trim();
+    hadColor = true;
+  }
+  // Single-token models keep the trailing comma so "SLW-3," can never also
+  // match "SLW-30 …" variants
+  if (matchVariation && !/\s/.test(matchVariation) && (item.variation ?? '').includes(`${matchVariation},`)) {
+    matchVariation = `${matchVariation},`;
+  }
+
+  // Rank archives by filename token overlap with the variation (strong
+  // signal) and product name (weak signal); newest wins ties.
+  const variationTokens = matchVariation
+    .split(/[\s,]+/)
+    .map(normalizeToken)
+    .filter((x) => x.length >= 2);
+  const nameTokens = matchName
+    .split(/\s+/)
+    .map(normalizeToken)
+    .filter((x) => x.length >= 3);
+  const nv = normalizeToken(matchVariation);
+  let best: Archive | null = null;
+  let bestScore = 0;
+  for (const a of archives) {
+    const nf = normalizeToken(a.filename);
+    let score = 0;
+    if (nv && nf.includes(nv)) score += 4;
+    for (const tok of variationTokens) if (nf.includes(tok)) score += 2;
+    for (const tok of nameTokens) if (nf.includes(tok)) score += 1;
+    if (score === 0) continue;
+    // Ties: prefer the shorter filename (fewer unmatched extras, e.g.
+    // "Universal_v2" over "Universal_v2 + SLW-5"), then the newest archive
+    const bestLen = best ? normalizeToken(best.filename).length : Infinity;
+    if (
+      score > bestScore ||
+      (score === bestScore && best !== null && (nf.length < bestLen || (nf.length === bestLen && a.id > best.id)))
+    ) {
+      best = a;
+      bestScore = score;
+    }
+  }
+
+  const black = aliases.find((a) => ['black', 'ดำ'].includes(a.alias.toLowerCase()));
+  const suggested = bestScore > 0 ? best : null;
+  return {
+    matchName,
+    matchVariation,
+    sourceKey: suggested ? `arc:${suggested.id}` : '',
+    filamentType: suggested?.filament_type ?? '',
+    colorMode: hadColor && suggested?.filament_type ? 'variation' : 'none',
+    filamentColor: black?.color ?? '#000000',
+    colorName: black ? (black.color_name ?? black.alias) : '',
+    targetModel: suggested?.sliced_for_model ?? '',
+  };
+}
+
 // ─── Mappings panel ───────────────────────────────────────────────────────────
 
-function ShopeeMappingsPanel() {
+function ShopeeMappingsPanel({
+  draft,
+  onDraftApplied,
+}: {
+  draft?: MappingDraft | null;
+  onDraftApplied?: () => void;
+}) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -466,6 +569,25 @@ function ShopeeMappingsPanel() {
     setTargetModel('');
     setAutoStart(false);
   };
+
+  // Apply a smart draft coming from an order item's "Map" button
+  useEffect(() => {
+    if (!draft) return;
+    setEditingId(null);
+    setMatchName(draft.matchName);
+    setMatchVariation(draft.matchVariation);
+    setSourceKey(draft.sourceKey);
+    setCopies(1);
+    setAutoQueue(true);
+    setFilamentType(draft.filamentType);
+    setColorMode(draft.colorMode);
+    setFilamentColor(draft.filamentColor);
+    setColorName(draft.colorName);
+    setTargetModel(draft.targetModel);
+    setAutoStart(false);
+    onDraftApplied?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
 
   const startEdit = (m: ShopeeMapping) => {
     setEditingId(m.id);
@@ -614,6 +736,7 @@ function ShopeeMappingsPanel() {
           )}
 
           <div
+            id="shopee-mapping-form"
             className={`rounded-lg border p-4 space-y-4 transition-colors ${
               editingId != null ? 'border-bambu-green/60 bg-bambu-green/5' : 'border-bambu-dark-tertiary'
             }`}
@@ -845,6 +968,21 @@ export function ShopeeOrdersPage() {
     refetchInterval: 60_000,
   });
 
+  // Data for the per-item "Map" button's smart mapping draft (cache is
+  // shared with the Configure panels)
+  const { data: aliases } = useQuery({ queryKey: ['shopee-color-aliases'], queryFn: () => api.getShopeeColorAliases() });
+  const { data: archives } = useQuery({ queryKey: ['shopee-archives'], queryFn: () => api.getArchives() });
+  const [mappingDraft, setMappingDraft] = useState<MappingDraft | null>(null);
+
+  const startMappingDraft = (item: ShopeeOrder['items'][number]) => {
+    setMappingDraft(draftMappingFromItem(item, aliases ?? [], archives ?? []));
+    setShowConfig(true);
+    setTimeout(
+      () => document.getElementById('shopee-mapping-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+      150
+    );
+  };
+
   const searchLower = search.trim().toLowerCase();
   const visibleOrders = (orders ?? [])
     .filter((o) => statusFilter !== 'to_print' || TO_PRINT_STATUSES.includes(o.status))
@@ -948,7 +1086,7 @@ export function ShopeeOrdersPage() {
           <ShopeeSettingsPanel />
           <ShopeeColorAliasPanel />
           <div className="lg:col-span-2">
-            <ShopeeMappingsPanel />
+            <ShopeeMappingsPanel draft={mappingDraft} onDraftApplied={() => setMappingDraft(null)} />
           </div>
         </div>
       )}
@@ -1031,9 +1169,22 @@ export function ShopeeOrdersPage() {
                                   </span>
                                 )}
                                 {item.queued_count === 0 && !item.no_print && item.mapping_id == null && (
-                                  <span className="text-amber-400 text-xs ml-1">
-                                    ({t('shopee.noMappingBadge', 'no mapping')})
-                                  </span>
+                                  <>
+                                    <span className="text-amber-400 text-xs ml-1">
+                                      ({t('shopee.noMappingBadge', 'no mapping')})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => startMappingDraft(item)}
+                                      className="text-bambu-green text-xs ml-1.5 underline underline-offset-2 hover:text-bambu-green/80"
+                                      title={t(
+                                        'shopee.draftMappingHint',
+                                        'Auto-draft a mapping from this item — review it in the form below and press Add'
+                                      )}
+                                    >
+                                      {t('shopee.draftMapping', '+ Map')}
+                                    </button>
+                                  </>
                                 )}
                               </li>
                             ))}
