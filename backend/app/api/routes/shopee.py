@@ -34,7 +34,7 @@ from backend.app.schemas.shopee import (
     ShopeeSettingsResponse,
     ShopeeSyncResult,
 )
-from backend.app.services.shopee_service import fetch_shopee_emails, sync_orders
+from backend.app.services.shopee_service import fetch_shopee_emails, queue_order_now, sync_orders
 
 _logger = logging.getLogger(__name__)
 
@@ -173,6 +173,20 @@ async def list_orders(
                 item.color_unresolved = not any(a.alias.lower() in variation_lower for a in aliases)
         out.append(resp)
     return out
+
+
+@router.post("/orders/{order_id}/queue")
+async def queue_order(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Run mapping-based auto-queue for this order's not-yet-queued items."""
+    order = (await db.execute(select(ShopeeOrder).where(ShopeeOrder.id == order_id))).scalar_one_or_none()
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    queued = await queue_order_now(db, order)
+    return {"queued": queued, "status": order.status}
 
 
 @router.patch("/orders/{order_id}", response_model=ShopeeOrderResponse)

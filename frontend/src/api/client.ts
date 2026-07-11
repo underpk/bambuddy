@@ -3652,6 +3652,8 @@ export const api = {
     request<ShopeeOrder[]>(`/shopee/orders${statusFilter ? `?status_filter=${statusFilter}` : ''}`),
   updateShopeeOrder: (id: number, data: { status?: string; notes?: string }) =>
     request<ShopeeOrder>(`/shopee/orders/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  queueShopeeOrder: (id: number) =>
+    request<{ queued: number; status: string }>(`/shopee/orders/${id}/queue`, { method: 'POST' }),
   shopeeSyncNow: () => request<ShopeeSyncResult>('/shopee/sync', { method: 'POST' }),
   getShopeeSettings: () => request<ShopeeSettingsData>('/shopee/settings'),
   saveShopeeSettings: (data: {

@@ -768,6 +768,20 @@ export function ShopeeOrdersPage() {
     onError: (e: Error) => showToast(e.message, 'error'),
   });
 
+  const queueMutation = useMutation({
+    mutationFn: (id: number) => api.queueShopeeOrder(id),
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ['shopee-orders'] });
+      showToast(
+        r.queued > 0
+          ? t('shopee.queuedNow', { defaultValue: '{{count}} print job(s) queued', count: r.queued })
+          : t('shopee.nothingToQueue', 'Nothing to queue — no mapped items (or color not resolved, no fallback)'),
+        r.queued > 0 ? 'success' : 'error'
+      );
+    },
+    onError: (e: Error) => showToast(e.message, 'error'),
+  });
+
   const newCount = (orders ?? []).filter((o) => o.status === 'new').length;
 
   return (
@@ -921,17 +935,31 @@ export function ShopeeOrdersPage() {
                         <StatusChip status={order.status} />
                       </td>
                       <td className="py-3">
-                        <select
-                          value={order.status}
-                          onChange={(e) => updateMutation.mutate({ id: order.id, status: e.target.value })}
-                          className="px-2 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-bambu-gray-light text-xs focus:outline-none"
-                        >
-                          {ORDER_STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {t(`shopee.status.${s}`, s.replace('_', ' '))}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={order.status}
+                            onChange={(e) => updateMutation.mutate({ id: order.id, status: e.target.value })}
+                            className="px-2 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-bambu-gray-light text-xs focus:outline-none"
+                          >
+                            {ORDER_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {t(`shopee.status.${s}`, s.replace('_', ' '))}
+                              </option>
+                            ))}
+                          </select>
+                          {['new', 'manual'].includes(order.status) &&
+                            order.items.some((it) => it.queued_count === 0 && !it.no_print) && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={queueMutation.isPending}
+                                onClick={() => queueMutation.mutate(order.id)}
+                                title={t('shopee.queueNowHint', 'Create print jobs from mappings for this order now')}
+                              >
+                                {t('shopee.queueNow', 'Queue')}
+                              </Button>
+                            )}
+                        </div>
                       </td>
                     </tr>
                   ))}

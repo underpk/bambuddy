@@ -377,6 +377,28 @@ async def _auto_queue_item(
     return count
 
 
+async def queue_order_now(db: AsyncSession, order: ShopeeOrder) -> int:
+    """On-demand auto-queue for one order (the row-level "Queue" button).
+
+    Runs the same mapping/alias resolution as sync-time auto-queue for every
+    item that hasn't queued anything yet. Lets the user queue orders that
+    arrived before their mapping existed. Returns the number of jobs created.
+    """
+    mappings = list((await db.execute(select(ShopeeProductMapping))).scalars().all())
+    aliases = list((await db.execute(select(ShopeeColorAlias))).scalars().all())
+    queued = 0
+    for item in order.items:
+        if item.queued_count > 0:
+            continue
+        n = await _auto_queue_item(db, order, item, mappings, aliases)
+        item.queued_count = n
+        queued += n
+    if queued and order.status in ("new", "manual", "stock"):
+        order.status = "queued"
+    await db.commit()
+    return queued
+
+
 async def sync_orders(db: AsyncSession, parsed_orders: list[ParsedOrder]) -> dict:
     """Upsert parsed orders; auto-queue newly seen items. Returns counters."""
     new_orders = 0
