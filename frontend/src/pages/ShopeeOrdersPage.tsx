@@ -769,7 +769,7 @@ export function ShopeeOrdersPage() {
   });
 
   const queueMutation = useMutation({
-    mutationFn: (id: number) => api.queueShopeeOrder(id),
+    mutationFn: ({ id, force }: { id: number; force: boolean }) => api.queueShopeeOrder(id, force),
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ['shopee-orders'] });
       showToast(
@@ -947,13 +947,28 @@ export function ShopeeOrdersPage() {
                               </option>
                             ))}
                           </select>
-                          {['new', 'manual'].includes(order.status) &&
-                            order.items.some((it) => it.queued_count === 0 && !it.no_print) && (
+                          {['new', 'manual', 'queued'].includes(order.status) &&
+                            order.items.some((it) => !it.no_print) && (
                               <Button
                                 variant="secondary"
                                 size="sm"
                                 disabled={queueMutation.isPending}
-                                onClick={() => queueMutation.mutate(order.id)}
+                                onClick={() => {
+                                  // Nothing left to queue normally → offer a forced
+                                  // re-queue (for cancelled/deleted queue jobs)
+                                  const force = order.items.every((it) => it.queued_count > 0 || it.no_print);
+                                  if (
+                                    force &&
+                                    !window.confirm(
+                                      t(
+                                        'shopee.requeueConfirm',
+                                        'Print jobs were already created for this order. Queue again anyway? (If the old jobs are still in the print queue this will duplicate them.)'
+                                      )
+                                    )
+                                  )
+                                    return;
+                                  queueMutation.mutate({ id: order.id, force });
+                                }}
                                 title={t('shopee.queueNowHint', 'Create print jobs from mappings for this order now')}
                               >
                                 {t('shopee.queueNow', 'Queue')}

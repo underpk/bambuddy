@@ -178,14 +178,19 @@ async def list_orders(
 @router.post("/orders/{order_id}/queue")
 async def queue_order(
     order_id: int,
+    force: bool = False,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Run mapping-based auto-queue for this order's not-yet-queued items."""
+    """Run mapping-based auto-queue for this order's not-yet-queued items.
+
+    ``force=true`` re-queues items that already queued once (e.g. after the
+    user cancelled the original jobs in the print queue).
+    """
     order = (await db.execute(select(ShopeeOrder).where(ShopeeOrder.id == order_id))).scalar_one_or_none()
     if order is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
-    queued = await queue_order_now(db, order)
+    queued = await queue_order_now(db, order, force=force)
     return {"queued": queued, "status": order.status}
 
 
