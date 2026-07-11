@@ -254,6 +254,74 @@ def fetch_shopee_emails(
 # ─── DB sync + auto-queue ─────────────────────────────────────────────────────
 
 
+def _resolve_mapping_color(
+    mapping: ShopeeProductMapping, variation_lower: str, aliases: list[ShopeeColorAlias]
+) -> tuple[str | None, str | None, bool, bool]:
+    """Resolve the color a mapping would force for this variation.
+
+    Returns (color, color_name, ok, fallback_used). ok=False means
+    color_from_variation found no alias and the mapping has no fallback —
+    the item must be held.
+    """
+    color = mapping.filament_color
+    color_name = mapping.filament_color_name
+    if mapping.color_from_variation and mapping.filament_type:
+        alias = next((a for a in aliases if a.alias.lower() in variation_lower), None)
+        if alias is not None:
+            return alias.color, (alias.color_name or alias.alias), True, False
+        if color is None:
+            return None, None, False, False
+        return color, color_name, True, True
+    return color, color_name, True, False
+
+
+async def _pick_mapping(
+    db: AsyncSession,
+    matches: list[ShopeeProductMapping],
+    variation_lower: str,
+    aliases: list[ShopeeColorAlias],
+) -> ShopeeProductMapping:
+    """Choose among alternative mappings for the same product.
+
+    Multiple matches usually mean the same part sliced for different printer
+    models (H2S / H2D / X2D). Prefer the first whose target model has an idle
+    printer with the required filament (and color) loaded right now, so the
+    job lands on a machine that can actually take it; otherwise keep creation
+    order. Exactly one mapping is ever used — never one job per mapping.
+    """
+    if len(matches) == 1:
+        return matches[0]
+
+    from backend.app.services.print_scheduler import scheduler
+
+    for cand in matches:
+        if not cand.auto_queue or not cand.target_model:
+            continue
+        if cand.library_file_id is None and cand.archive_id is None:
+            continue
+        color, color_name, ok, _fallback = _resolve_mapping_color(cand, variation_lower, aliases)
+        if not ok:
+            continue
+        overrides = None
+        if cand.filament_type and color:
+            overrides = [
+                {
+                    "slot_id": 1,
+                    "type": cand.filament_type,
+                    "color": color,
+                    "color_name": color_name or color,
+                    "force_color_match": True,
+                }
+            ]
+        required = [cand.filament_type] if cand.filament_type else None
+        printer_id, _reason = await scheduler._find_idle_printer_for_model(
+            db, cand.target_model, set(), required, None, overrides, require_plate_clear=False
+        )
+        if printer_id is not None:
+            return cand
+    return matches[0]
+
+
 async def _auto_queue_item(
     db: AsyncSession,
     order: ShopeeOrder,
@@ -264,17 +332,24 @@ async def _auto_queue_item(
     """Create print-queue entries for a matched order item; returns count queued."""
     name_lower = item.name.lower()
     variation_lower = (item.variation or "").lower()
-    mapping = next(
-        (
-            m
-            for m in mappings
-            if m.match_name.lower() in name_lower
-            and (not m.match_variation or m.match_variation.lower() in variation_lower)
-        ),
-        None,
-    )
-    if mapping is None:
+    matches = [
+        m
+        for m in mappings
+        if m.match_name.lower() in name_lower
+        and (not m.match_variation or m.match_variation.lower() in variation_lower)
+    ]
+    if not matches:
         return 0
+    mapping = await _pick_mapping(db, matches, variation_lower, aliases)
+    if len(matches) > 1:
+        _logger.info(
+            "Shopee order %s: %d alternative mappings for %r — picked mapping %d (%s)",
+            order.order_sn,
+            len(matches),
+            item.name[:60],
+            mapping.id,
+            mapping.target_model or "manual assignment",
+        )
 
     item.mapping_id = mapping.id
     if mapping.library_file_id is None and mapping.archive_id is None:
@@ -305,33 +380,27 @@ async def _auto_queue_item(
     # narrows candidates to printers with the type loaded; the
     # force_color_match override additionally requires the exact color, and
     # the scheduler reports "waiting on PLA (Black)" style reasons otherwise.
-    color = mapping.filament_color
-    color_name = mapping.filament_color_name
-    if mapping.color_from_variation and mapping.filament_type:
-        alias = next((a for a in aliases if a.alias.lower() in variation_lower), None)
-        if alias is not None:
-            color = alias.color
-            color_name = alias.color_name or alias.alias
-        elif color is None:
-            # No alias matched and no fallback color configured — hold the
-            # item for manual review rather than printing a guess.
-            _logger.warning(
-                "Shopee order %s: no color alias matches variation %r for %r and mapping %d has no "
-                "fallback color — item left unqueued",
-                order.order_sn,
-                item.variation,
-                item.name[:60],
-                mapping.id,
-            )
-            return 0
-        else:
-            _logger.info(
-                "Shopee order %s: no color alias matches variation %r — using mapping %d fallback color %s",
-                order.order_sn,
-                item.variation,
-                mapping.id,
-                color_name or color,
-            )
+    color, color_name, color_ok, fallback_used = _resolve_mapping_color(mapping, variation_lower, aliases)
+    if not color_ok:
+        # No alias matched and no fallback color configured — hold the
+        # item for manual review rather than printing a guess.
+        _logger.warning(
+            "Shopee order %s: no color alias matches variation %r for %r and mapping %d has no "
+            "fallback color — item left unqueued",
+            order.order_sn,
+            item.variation,
+            item.name[:60],
+            mapping.id,
+        )
+        return 0
+    if fallback_used:
+        _logger.info(
+            "Shopee order %s: no color alias matches variation %r — using mapping %d fallback color %s",
+            order.order_sn,
+            item.variation,
+            mapping.id,
+            color_name or color,
+        )
 
     required_types = json.dumps([mapping.filament_type]) if mapping.filament_type else None
     overrides = None
