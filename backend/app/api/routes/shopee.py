@@ -317,6 +317,64 @@ async def create_mapping(
     return resp
 
 
+@router.put("/mappings/{mapping_id}", response_model=ShopeeMappingResponse)
+async def update_mapping(
+    mapping_id: int,
+    body: ShopeeMappingCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    mapping = (
+        await db.execute(select(ShopeeProductMapping).where(ShopeeProductMapping.id == mapping_id))
+    ).scalar_one_or_none()
+    if mapping is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mapping not found")
+
+    if body.library_file_id is not None and body.archive_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Set at most one of library_file_id or archive_id (neither = no print needed)",
+        )
+    if body.auto_start and not body.target_model:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="auto_start requires a target printer model",
+        )
+    if body.color_from_variation and not body.filament_type:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="color_from_variation requires a filament type",
+        )
+
+    if body.library_file_id is None and body.archive_id is None:
+        source = None
+        body.auto_queue = False
+        body.auto_start = False
+        body.filament_type = None
+        body.filament_color = None
+        body.filament_color_name = None
+        body.color_from_variation = False
+        body.target_model = None
+    elif body.library_file_id is not None:
+        source = (
+            await db.execute(select(LibraryFile).where(LibraryFile.id == body.library_file_id))
+        ).scalar_one_or_none()
+        if source is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Print source not found")
+    else:
+        source = (await db.execute(select(PrintArchive).where(PrintArchive.id == body.archive_id))).scalar_one_or_none()
+        if source is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Print source not found")
+
+    for field, value in body.model_dump().items():
+        setattr(mapping, field, value)
+    await db.commit()
+    await db.refresh(mapping)
+    resp = ShopeeMappingResponse.model_validate(mapping)
+    resp.source_name = source.filename if source is not None else None
+    return resp
+
+
 @router.delete("/mappings/{mapping_id}")
 async def delete_mapping(
     mapping_id: int,

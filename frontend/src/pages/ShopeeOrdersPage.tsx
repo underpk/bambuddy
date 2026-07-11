@@ -5,6 +5,7 @@ import {
   CircleAlert,
   ExternalLink,
   Palette,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -447,12 +448,44 @@ function ShopeeMappingsPanel() {
     [printers]
   );
 
+  const [editingId, setEditingId] = useState<number | null>(null);
+
   const noPrint = sourceKey === 'none';
 
-  const createMutation = useMutation({
+  const resetForm = () => {
+    setEditingId(null);
+    setMatchName('');
+    setMatchVariation('');
+    setSourceKey('');
+    setCopies(1);
+    setAutoQueue(true);
+    setFilamentType('');
+    setFilamentColor('#000000');
+    setColorMode('none');
+    setColorName('');
+    setTargetModel('');
+    setAutoStart(false);
+  };
+
+  const startEdit = (m: ShopeeMapping) => {
+    setEditingId(m.id);
+    setMatchName(m.match_name);
+    setMatchVariation(m.match_variation ?? '');
+    setSourceKey(m.library_file_id != null ? `lib:${m.library_file_id}` : m.archive_id != null ? `arc:${m.archive_id}` : 'none');
+    setCopies(m.copies_per_unit);
+    setAutoQueue(m.auto_queue);
+    setFilamentType(m.filament_type ?? '');
+    setColorMode(m.color_from_variation ? 'variation' : m.filament_color ? 'fixed' : 'none');
+    setFilamentColor(m.filament_color ?? '#000000');
+    setColorName(m.filament_color_name ?? '');
+    setTargetModel(m.target_model ?? '');
+    setAutoStart(m.auto_start);
+  };
+
+  const saveMutation = useMutation({
     mutationFn: () => {
       const [kind, idStr] = sourceKey.split(':');
-      return api.createShopeeMapping({
+      const payload = {
         match_name: matchName.trim(),
         match_variation: matchVariation.trim() || null,
         library_file_id: kind === 'lib' ? Number(idStr) : null,
@@ -465,27 +498,24 @@ function ShopeeMappingsPanel() {
         color_from_variation: !noPrint && !!filamentType && colorMode === 'variation',
         target_model: noPrint ? null : targetModel || null,
         auto_start: !noPrint && autoStart && !!targetModel,
-      });
+      };
+      return editingId != null ? api.updateShopeeMapping(editingId, payload) : api.createShopeeMapping(payload);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['shopee-mappings'] });
-      setMatchName('');
-      setMatchVariation('');
-      setSourceKey('');
-      setCopies(1);
-      setFilamentType('');
-      setColorMode('none');
-      setColorName('');
-      setTargetModel('');
-      setAutoStart(false);
-      showToast(t('shopee.mappingAdded', 'Mapping added'), 'success');
+      const wasEdit = editingId != null;
+      resetForm();
+      showToast(wasEdit ? t('shopee.mappingSaved', 'Mapping updated') : t('shopee.mappingAdded', 'Mapping added'), 'success');
     },
     onError: (e: Error) => showToast(e.message, 'error'),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.deleteShopeeMapping(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['shopee-mappings'] }),
+    onSuccess: (_r, id) => {
+      queryClient.invalidateQueries({ queryKey: ['shopee-mappings'] });
+      if (editingId === id) resetForm();
+    },
     onError: (e: Error) => showToast(e.message, 'error'),
   });
 
@@ -509,15 +539,25 @@ function ShopeeMappingsPanel() {
             )}
           </p>
 
-          {mappings && mappings.length > 0 && (
-            <div className="space-y-2">
+          {mappings && mappings.length > 0 ? (
+            <div className="border border-bambu-dark-tertiary rounded-lg divide-y divide-bambu-dark-tertiary/60 overflow-hidden">
               {mappings.map((m: ShopeeMapping) => (
-                <div key={m.id} className="flex items-center justify-between bg-bambu-dark-secondary rounded-lg px-4 py-3">
-                  <div className="min-w-0">
+                <div
+                  key={m.id}
+                  className={`flex items-center gap-3 px-4 py-3 transition-colors ${
+                    editingId === m.id ? 'bg-bambu-green/10' : 'bg-bambu-dark-secondary/40 hover:bg-bambu-dark-secondary'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
                     <p className="text-white text-sm font-medium truncate">
-                      “{m.match_name}”{m.match_variation ? ` · ${m.match_variation}` : ''}
+                      {m.match_name}
+                      {m.match_variation && (
+                        <span className="ml-2 text-xs font-normal text-bambu-gray-light bg-bambu-dark-tertiary rounded px-1.5 py-0.5">
+                          {m.match_variation}
+                        </span>
+                      )}
                     </p>
-                    <p className="text-bambu-gray text-xs truncate flex items-center gap-1.5 flex-wrap">
+                    <p className="text-bambu-gray text-xs truncate flex items-center gap-1.5 flex-wrap mt-1">
                       {m.library_file_id == null && m.archive_id == null ? (
                         <span className="text-teal-400">{t('shopee.noPrintNeeded', 'no print needed — ships from stock')}</span>
                       ) : (
@@ -553,158 +593,232 @@ function ShopeeMappingsPanel() {
                       )}
                     </p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => deleteMutation.mutate(m.id)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => (editingId === m.id ? resetForm() : startEdit(m))}
+                    title={t('common.edit', 'Edit')}
+                  >
+                    <Pencil className={`w-4 h-4 ${editingId === m.id ? 'text-bambu-green' : 'text-bambu-gray-light'}`} />
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => deleteMutation.mutate(m.id)} title={t('common.delete', 'Delete')}>
                     <Trash2 className="w-4 h-4 text-red-400" />
                   </Button>
                 </div>
               ))}
             </div>
+          ) : (
+            <p className="text-bambu-gray text-sm border border-dashed border-bambu-dark-tertiary rounded-lg px-4 py-6 text-center">
+              {t('shopee.noMappings', 'No mappings yet — add one below to start auto-queueing orders.')}
+            </p>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              className={inputCls}
-              value={matchName}
-              onChange={(e) => setMatchName(e.target.value)}
-              placeholder={t('shopee.matchName', 'Product name contains… (e.g. Melodrip Tray)')}
-            />
-            <input
-              className={inputCls}
-              value={matchVariation}
-              onChange={(e) => setMatchVariation(e.target.value)}
-              placeholder={t('shopee.matchVariation', 'Variation contains… (optional)')}
-            />
-            <select className={inputCls} value={sourceKey} onChange={(e) => setSourceKey(e.target.value)}>
-              <option value="">{t('shopee.pickFile', 'Choose print file…')}</option>
-              <option value="none">{t('shopee.noPrintOption', '🚫 No print needed (stock item)')}</option>
-              {archiveList.length > 0 && (
-                <optgroup label={t('shopee.archives', 'Print archives')}>
-                  {archiveList.map((a) => (
-                    <option key={`arc-${a.id}`} value={`arc:${a.id}`}>
-                      {a.filename}
-                    </option>
-                  ))}
-                </optgroup>
+          <div
+            className={`rounded-lg border p-4 space-y-4 transition-colors ${
+              editingId != null ? 'border-bambu-green/60 bg-bambu-green/5' : 'border-bambu-dark-tertiary'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-sm font-medium text-white">
+              {editingId != null ? (
+                <>
+                  <Pencil className="w-4 h-4 text-bambu-green" />
+                  {t('shopee.editMapping', 'Edit mapping')}
+                  <span className="text-bambu-gray font-normal truncate">— {matchName}</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-4 h-4 text-bambu-green" />
+                  {t('shopee.addMapping', 'Add mapping')}
+                </>
               )}
-              {printableFiles.length > 0 && (
-                <optgroup label={t('shopee.libraryFiles', 'Library files')}>
-                  {printableFiles.map((f) => (
-                    <option key={`lib-${f.id}`} value={`lib:${f.id}`}>
-                      {f.filename}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-            <div className={`flex items-center gap-4 ${noPrint ? 'hidden' : ''}`}>
-              <div className="flex items-center gap-2">
-                <span className="text-bambu-gray text-xs">{t('shopee.copies', 'Copies/unit')}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-bambu-gray text-xs block mb-1">{t('shopee.matchNameLabel', 'Product name contains')}</label>
                 <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  className={`${inputCls} w-20`}
-                  value={copies}
-                  onChange={(e) => setCopies(Math.max(1, Number(e.target.value) || 1))}
+                  className={inputCls}
+                  value={matchName}
+                  onChange={(e) => setMatchName(e.target.value)}
+                  placeholder={t('shopee.matchName', 'e.g. Melodrip Tray')}
                 />
               </div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={autoQueue} onChange={(e) => setAutoQueue(e.target.checked)} className="w-4 h-4 accent-bambu-green" />
-                <span className="text-white text-sm">{t('shopee.autoQueue', 'Auto-queue')}</span>
-              </label>
-            </div>
-          </div>
-          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${noPrint ? 'hidden' : ''}`}>
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <select className={inputCls} value={filamentType} onChange={(e) => setFilamentType(e.target.value)}>
-                  <option value="">{t('shopee.anyFilament', 'Filament: any / from file')}</option>
-                  {['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PLA-CF', 'PETG-CF', 'PA-CF'].map((ft) => (
-                    <option key={ft} value={ft}>
-                      {ft}
-                    </option>
-                  ))}
-                </select>
-                {filamentType && (
-                  <select
-                    className={inputCls}
-                    value={colorMode}
-                    onChange={(e) => setColorMode(e.target.value as 'none' | 'fixed' | 'variation')}
-                  >
-                    <option value="none">{t('shopee.colorModeNone', 'Color: any')}</option>
-                    <option value="fixed">{t('shopee.colorModeFixed', 'Color: fixed')}</option>
-                    <option value="variation">{t('shopee.colorModeVariation', 'Color: from variation name')}</option>
-                  </select>
-                )}
+              <div>
+                <label className="text-bambu-gray text-xs block mb-1">
+                  {t('shopee.matchVariationLabel', 'Variation contains (optional)')}
+                </label>
+                <input
+                  className={inputCls}
+                  value={matchVariation}
+                  onChange={(e) => setMatchVariation(e.target.value)}
+                  placeholder={t('shopee.matchVariation', 'e.g. SLW-30 — one mapping per model')}
+                />
               </div>
-              {filamentType && colorMode !== 'none' && (
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-bambu-gray text-xs whitespace-nowrap">
-                    {colorMode === 'variation'
-                      ? t('shopee.fallbackColor', 'Fallback color:')
-                      : t('shopee.exactColor', 'Exact color:')}
-                  </span>
+              <div>
+                <label className="text-bambu-gray text-xs block mb-1">{t('shopee.printFileLabel', 'Print file')}</label>
+                <select className={inputCls} value={sourceKey} onChange={(e) => setSourceKey(e.target.value)}>
+                  <option value="">{t('shopee.pickFile', 'Choose print file…')}</option>
+                  <option value="none">{t('shopee.noPrintOption', '🚫 No print needed (stock item)')}</option>
+                  {archiveList.length > 0 && (
+                    <optgroup label={t('shopee.archives', 'Print archives')}>
+                      {archiveList.map((a) => (
+                        <option key={`arc-${a.id}`} value={`arc:${a.id}`}>
+                          {a.filename}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {printableFiles.length > 0 && (
+                    <optgroup label={t('shopee.libraryFiles', 'Library files')}>
+                      {printableFiles.map((f) => (
+                        <option key={`lib-${f.id}`} value={`lib:${f.id}`}>
+                          {f.filename}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+              <div className={`flex items-end gap-4 ${noPrint ? 'hidden' : ''}`}>
+                <div>
+                  <label className="text-bambu-gray text-xs block mb-1" title={t('shopee.copiesHint', 'Print jobs per ordered unit — the order quantity is multiplied automatically')}>
+                    {t('shopee.copies', 'Copies/unit')}
+                  </label>
                   <input
-                    type="color"
-                    value={filamentColor}
-                    onChange={(e) => setFilamentColor(e.target.value.toUpperCase())}
-                    className="w-9 h-9 rounded cursor-pointer bg-transparent border border-bambu-dark-tertiary"
+                    type="number"
+                    min={1}
+                    max={50}
+                    className={`${inputCls} w-24`}
+                    value={copies}
+                    onChange={(e) => setCopies(Math.max(1, Number(e.target.value) || 1))}
                   />
-                  <input
-                    className={`${inputCls} w-28`}
-                    value={colorName}
-                    onChange={(e) => setColorName(e.target.value)}
-                    placeholder={t('shopee.colorName', 'name (Black)')}
-                  />
-                  <SpoolPicker
-                    spools={spools.filter((s) => !filamentType || s.type.toUpperCase() === filamentType.toUpperCase())}
-                    placeholder={t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}
-                    onPick={(s) => setFilamentColor(s.color)}
-                  />
-                  {colorMode === 'variation' && (
-                    <span className="text-bambu-gray text-xs w-full">
-                      {t(
-                        'shopee.variationColorHint',
-                        'Order color name resolves via your color aliases; unknown names use the fallback color.'
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer pb-2.5">
+                  <input type="checkbox" checked={autoQueue} onChange={(e) => setAutoQueue(e.target.checked)} className="w-4 h-4 accent-bambu-green" />
+                  <span className="text-white text-sm">{t('shopee.autoQueue', 'Auto-queue')}</span>
+                </label>
+              </div>
+            </div>
+
+            <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${noPrint ? 'hidden' : ''}`}>
+              <div>
+                <label className="text-bambu-gray text-xs block mb-1">{t('shopee.filamentLabel', 'Filament & color')}</label>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <select className={inputCls} value={filamentType} onChange={(e) => setFilamentType(e.target.value)}>
+                      <option value="">{t('shopee.anyFilament', 'Any / from file')}</option>
+                      {['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PLA-CF', 'PETG-CF', 'PA-CF'].map((ft) => (
+                        <option key={ft} value={ft}>
+                          {ft}
+                        </option>
+                      ))}
+                    </select>
+                    {filamentType && (
+                      <select
+                        className={inputCls}
+                        value={colorMode}
+                        onChange={(e) => setColorMode(e.target.value as 'none' | 'fixed' | 'variation')}
+                      >
+                        <option value="none">{t('shopee.colorModeNone', 'Color: any')}</option>
+                        <option value="fixed">{t('shopee.colorModeFixed', 'Color: fixed')}</option>
+                        <option value="variation">{t('shopee.colorModeVariation', 'Color: from variation name')}</option>
+                      </select>
+                    )}
+                  </div>
+                  {filamentType && colorMode !== 'none' && (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-bambu-gray text-xs whitespace-nowrap">
+                        {colorMode === 'variation'
+                          ? t('shopee.fallbackColor', 'Fallback color:')
+                          : t('shopee.exactColor', 'Exact color:')}
+                      </span>
+                      <input
+                        type="color"
+                        value={filamentColor}
+                        onChange={(e) => setFilamentColor(e.target.value.toUpperCase())}
+                        className="w-9 h-9 rounded cursor-pointer bg-transparent border border-bambu-dark-tertiary"
+                      />
+                      <input
+                        className={`${inputCls} w-28`}
+                        value={colorName}
+                        onChange={(e) => setColorName(e.target.value)}
+                        placeholder={t('shopee.colorName', 'name (Black)')}
+                      />
+                      <SpoolPicker
+                        spools={spools.filter((s) => !filamentType || s.type.toUpperCase() === filamentType.toUpperCase())}
+                        placeholder={t('shopee.pickLoadedSpool', 'Pick from loaded spools…')}
+                        onPick={(s) => setFilamentColor(s.color)}
+                      />
+                      {colorMode === 'variation' && (
+                        <span className="text-bambu-gray text-xs w-full">
+                          {t(
+                            'shopee.variationColorHint',
+                            'Order color name resolves via your color aliases; unknown names use the fallback color.'
+                          )}
+                        </span>
                       )}
-                    </span>
+                    </div>
                   )}
                 </div>
+              </div>
+              <div>
+                <label className="text-bambu-gray text-xs block mb-1">{t('shopee.printerLabel', 'Printer assignment')}</label>
+                <div className="flex items-center gap-3">
+                  <select
+                    className={inputCls}
+                    value={targetModel}
+                    onChange={(e) => {
+                      setTargetModel(e.target.value);
+                      if (!e.target.value) setAutoStart(false);
+                    }}
+                  >
+                    <option value="">{t('shopee.anyPrinter', 'Assign manually')}</option>
+                    {printerModels.map((pm) => (
+                      <option key={pm} value={pm}>
+                        {t('shopee.anyIdleModel', { defaultValue: 'any idle {{model}}', model: pm })}
+                      </option>
+                    ))}
+                  </select>
+                  <label
+                    className={`flex items-center gap-1.5 whitespace-nowrap ${targetModel ? 'cursor-pointer' : 'opacity-40'}`}
+                    title={t('shopee.autoStartHint', 'Job starts by itself on a free matching printer (plate-clear setting still applies)')}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={autoStart}
+                      disabled={!targetModel}
+                      onChange={(e) => setAutoStart(e.target.checked)}
+                      className="w-4 h-4 accent-bambu-green"
+                    />
+                    <span className="text-bambu-gray text-xs">{t('shopee.autoStart', 'auto-start')}</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                disabled={!matchName.trim() || !sourceKey || saveMutation.isPending}
+                onClick={() => saveMutation.mutate()}
+                className="flex items-center gap-2"
+              >
+                {editingId != null ? (
+                  t('common.save', 'Save changes')
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" />
+                    {t('shopee.addMapping', 'Add mapping')}
+                  </>
+                )}
+              </Button>
+              {editingId != null && (
+                <Button variant="secondary" size="sm" onClick={resetForm}>
+                  {t('common.cancel', 'Cancel')}
+                </Button>
               )}
             </div>
-            <div className="flex items-center gap-3">
-              <select className={inputCls} value={targetModel} onChange={(e) => { setTargetModel(e.target.value); if (!e.target.value) setAutoStart(false); }}>
-                <option value="">{t('shopee.anyPrinter', 'Printer: assign manually')}</option>
-                {printerModels.map((pm) => (
-                  <option key={pm} value={pm}>
-                    {t('shopee.anyIdleModel', { defaultValue: 'any idle {{model}}', model: pm })}
-                  </option>
-                ))}
-              </select>
-              <label
-                className={`flex items-center gap-1.5 whitespace-nowrap ${targetModel ? 'cursor-pointer' : 'opacity-40'}`}
-                title={t('shopee.autoStartHint', 'Job starts by itself on a free matching printer (plate-clear setting still applies)')}
-              >
-                <input
-                  type="checkbox"
-                  checked={autoStart}
-                  disabled={!targetModel}
-                  onChange={(e) => setAutoStart(e.target.checked)}
-                  className="w-4 h-4 accent-bambu-green"
-                />
-                <span className="text-bambu-gray text-xs">{t('shopee.autoStart', 'auto-start')}</span>
-              </label>
-            </div>
           </div>
-          <Button
-            size="sm"
-            disabled={!matchName.trim() || !sourceKey || createMutation.isPending}
-            onClick={() => createMutation.mutate()}
-            className="flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            {t('shopee.addMapping', 'Add mapping')}
-          </Button>
         </div>
       </CardContent>
     </Card>
@@ -785,7 +899,8 @@ export function ShopeeOrdersPage() {
   const newCount = (orders ?? []).filter((o) => o.status === 'new').length;
 
   return (
-    <div className="space-y-6">
+    // p-4 md:p-8 matches the other pages' root padding (e.g. StatsPage)
+    <div className="p-4 md:p-8 space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <ShoppingBag className="w-6 h-6 text-bambu-green" />
         <h1 className="text-xl font-bold text-white">{t('shopee.title', 'Shopee Orders')}</h1>
