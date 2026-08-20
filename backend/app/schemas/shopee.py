@@ -70,7 +70,9 @@ class ShopeeMappingCreate(BaseModel):
     # filament_type. filament_color then acts as the fallback when no alias
     # matches (none set = hold the item unqueued instead).
     color_from_variation: bool = False
-    # Printer model for auto-assignment; required when auto_start is true
+    # Exact printer takes precedence over model-based assignment; one target
+    # is required when auto_start is true.
+    target_printer_id: int | None = Field(default=None, ge=1)
     target_model: str | None = Field(default=None, max_length=50)
     auto_start: bool = False
 

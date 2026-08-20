@@ -284,13 +284,18 @@ async def _pick_mapping(
     """Choose among alternative mappings for the same product.
 
     Multiple matches usually mean the same part sliced for different printer
-    models (H2S / H2D / X2D). Prefer the first whose target model has an idle
-    printer with the required filament (and color) loaded right now, so the
-    job lands on a machine that can actually take it; otherwise keep creation
-    order. Exactly one mapping is ever used — never one job per mapping.
+    models (H2S / H2D / X2D). An explicit physical-printer mapping always
+    wins, because the user deliberately selected that machine. Otherwise
+    prefer the first target model with an idle printer that has the required
+    filament (and color) loaded; fall back to creation order. Exactly one
+    mapping is ever used — never one job per mapping.
     """
     if len(matches) == 1:
         return matches[0]
+
+    exact_printer_mapping = next((cand for cand in matches if cand.target_printer_id is not None), None)
+    if exact_printer_mapping is not None:
+        return exact_printer_mapping
 
     from backend.app.services.print_scheduler import scheduler
 
@@ -425,7 +430,11 @@ async def _auto_queue_item(
                 library_file_id=mapping.library_file_id,
                 archive_id=mapping.archive_id,
                 position=max_pos + 1 + i,
-                target_model=mapping.target_model,
+                # printer_id is an exact physical-machine assignment. When it
+                # is set the scheduler's direct-printer path takes precedence
+                # over the model-based path.
+                printer_id=mapping.target_printer_id,
+                target_model=None if mapping.target_printer_id is not None else mapping.target_model,
                 required_filament_types=required_types,
                 filament_overrides=overrides,
                 # auto_start mappings dispatch to a free matching printer on
@@ -441,7 +450,13 @@ async def _auto_queue_item(
         source_desc,
         item.name[:60],
         f" [{mapping.filament_type} {color_name or color}]" if mapping.filament_type else "",
-        f" -> model {mapping.target_model}" if mapping.target_model else "",
+        (
+            f" -> printer {mapping.target_printer_id}"
+            if mapping.target_printer_id is not None
+            else f" -> model {mapping.target_model}"
+            if mapping.target_model
+            else ""
+        ),
     )
     return count
 

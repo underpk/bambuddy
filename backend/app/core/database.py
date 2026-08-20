@@ -676,6 +676,7 @@ async def run_migrations(conn):
         "ALTER TABLE shopee_product_mappings ADD COLUMN filament_type VARCHAR(20)",
         "ALTER TABLE shopee_product_mappings ADD COLUMN filament_color VARCHAR(9)",
         "ALTER TABLE shopee_product_mappings ADD COLUMN filament_color_name VARCHAR(50)",
+        "ALTER TABLE shopee_product_mappings ADD COLUMN target_printer_id INTEGER REFERENCES printers(id) ON DELETE SET NULL",
         "ALTER TABLE shopee_product_mappings ADD COLUMN target_model VARCHAR(50)",
         "ALTER TABLE shopee_product_mappings ADD COLUMN auto_start BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE shopee_product_mappings ADD COLUMN color_from_variation BOOLEAN NOT NULL DEFAULT 0",

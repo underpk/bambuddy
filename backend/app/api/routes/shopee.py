@@ -21,6 +21,7 @@ from backend.app.core.database import get_db
 from backend.app.core.encryption import is_encryption_active, mfa_decrypt, mfa_encrypt
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
+from backend.app.models.printer import Printer
 from backend.app.models.shopee import ShopeeColorAlias, ShopeeOrder, ShopeeProductMapping
 from backend.app.models.user import User
 from backend.app.schemas.shopee import (
@@ -244,10 +245,19 @@ async def create_mapping(
             detail="Set at most one of library_file_id or archive_id (neither = no print needed)",
         )
 
-    if body.auto_start and not body.target_model:
+    if body.target_printer_id is not None:
+        printer = (
+            await db.execute(select(Printer).where(Printer.id == body.target_printer_id))
+        ).scalar_one_or_none()
+        if printer is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target printer not found")
+        # A direct-printer job must not retain a fallback model target.
+        body.target_model = None
+
+    if body.auto_start and not (body.target_printer_id or body.target_model):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="auto_start requires a target printer model",
+            detail="auto_start requires a target printer or printer model",
         )
 
     if body.color_from_variation and not body.filament_type:
@@ -266,6 +276,7 @@ async def create_mapping(
         body.filament_color = None
         body.filament_color_name = None
         body.color_from_variation = False
+        body.target_printer_id = None
         body.target_model = None
     elif body.library_file_id is not None:
         source = (
@@ -335,10 +346,18 @@ async def update_mapping(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Set at most one of library_file_id or archive_id (neither = no print needed)",
         )
-    if body.auto_start and not body.target_model:
+    if body.target_printer_id is not None:
+        printer = (
+            await db.execute(select(Printer).where(Printer.id == body.target_printer_id))
+        ).scalar_one_or_none()
+        if printer is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target printer not found")
+        body.target_model = None
+
+    if body.auto_start and not (body.target_printer_id or body.target_model):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="auto_start requires a target printer model",
+            detail="auto_start requires a target printer or printer model",
         )
     if body.color_from_variation and not body.filament_type:
         raise HTTPException(
@@ -354,6 +373,7 @@ async def update_mapping(
         body.filament_color = None
         body.filament_color_name = None
         body.color_from_variation = False
+        body.target_printer_id = None
         body.target_model = None
     elif body.library_file_id is not None:
         source = (

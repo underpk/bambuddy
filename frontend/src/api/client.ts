@@ -3520,6 +3520,7 @@ export interface ShopeeMapping {
   filament_color: string | null;
   filament_color_name: string | null;
   color_from_variation: boolean;
+  target_printer_id: number | null;
   target_model: string | null;
   auto_start: boolean;
   created_at: string;
@@ -3678,6 +3679,7 @@ export const api = {
     filament_color?: string | null;
     filament_color_name?: string | null;
     color_from_variation?: boolean;
+    target_printer_id?: number | null;
     target_model?: string | null;
     auto_start?: boolean;
   }) => request<ShopeeMapping>('/shopee/mappings', { method: 'POST', body: JSON.stringify(data) }),
@@ -3694,6 +3696,7 @@ export const api = {
       filament_color?: string | null;
       filament_color_name?: string | null;
       color_from_variation?: boolean;
+      target_printer_id?: number | null;
       target_model?: string | null;
       auto_start?: boolean;
     }

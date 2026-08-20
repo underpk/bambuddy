@@ -123,8 +123,15 @@ class ShopeeProductMapping(Base):
     # variation contains no known alias are left unqueued for manual review.
     color_from_variation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
+    # An exact printer takes precedence over the model. This lets a product
+    # mapping reserve a particular physical machine; None = no exact target.
+    target_printer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("printers.id", ondelete="SET NULL"), nullable=True
+    )
+
     # Printer model for scheduler-based assignment ("X2D", "H2D", ...).
-    # None = job queues unassigned and a person picks the printer.
+    # None = job queues unassigned and a person picks the printer. This is
+    # mutually exclusive with target_printer_id.
     target_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     # True = job dispatches automatically to a free matching printer

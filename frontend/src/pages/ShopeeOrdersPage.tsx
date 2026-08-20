@@ -542,6 +542,7 @@ function ShopeeMappingsPanel({
   // aliases, with filamentColor as the fallback when no alias matches
   const [colorMode, setColorMode] = useState<'none' | 'fixed' | 'variation'>('none');
   const [colorName, setColorName] = useState('');
+  const [targetPrinterId, setTargetPrinterId] = useState<number | null>(null);
   const [targetModel, setTargetModel] = useState('');
   const [autoStart, setAutoStart] = useState(false);
   const spools = useLoadedSpools();
@@ -566,6 +567,7 @@ function ShopeeMappingsPanel({
     setFilamentColor('#000000');
     setColorMode('none');
     setColorName('');
+    setTargetPrinterId(null);
     setTargetModel('');
     setAutoStart(false);
   };
@@ -600,6 +602,7 @@ function ShopeeMappingsPanel({
     setColorMode(m.color_from_variation ? 'variation' : m.filament_color ? 'fixed' : 'none');
     setFilamentColor(m.filament_color ?? '#000000');
     setColorName(m.filament_color_name ?? '');
+    setTargetPrinterId(m.target_printer_id);
     setTargetModel(m.target_model ?? '');
     setAutoStart(m.auto_start);
   };
@@ -618,8 +621,9 @@ function ShopeeMappingsPanel({
         filament_color: !noPrint && filamentType && colorMode !== 'none' ? filamentColor : null,
         filament_color_name: !noPrint && filamentType && colorMode !== 'none' ? colorName.trim() || null : null,
         color_from_variation: !noPrint && !!filamentType && colorMode === 'variation',
-        target_model: noPrint ? null : targetModel || null,
-        auto_start: !noPrint && autoStart && !!targetModel,
+        target_printer_id: noPrint ? null : targetPrinterId,
+        target_model: noPrint || targetPrinterId != null ? null : targetModel || null,
+        auto_start: !noPrint && autoStart && (targetPrinterId != null || !!targetModel),
       };
       return editingId != null ? api.updateShopeeMapping(editingId, payload) : api.createShopeeMapping(payload);
     },
@@ -702,6 +706,9 @@ function ShopeeMappingsPanel({
                               ? ` ${m.filament_color_name}`
                               : ''}
                         </span>
+                      )}
+                      {m.target_printer_id != null && (
+                        <span>· {printers?.find((p) => p.id === m.target_printer_id)?.name ?? `Printer #${m.target_printer_id}`}</span>
                       )}
                       {m.target_model && <span>· {m.target_model}</span>}
                       {(m.library_file_id != null || m.archive_id != null) && (
@@ -889,27 +896,46 @@ function ShopeeMappingsPanel({
                 <div className="flex items-center gap-3">
                   <select
                     className={inputCls}
-                    value={targetModel}
+                    value={targetPrinterId != null ? `printer:${targetPrinterId}` : targetModel ? `model:${targetModel}` : ''}
                     onChange={(e) => {
-                      setTargetModel(e.target.value);
-                      if (!e.target.value) setAutoStart(false);
+                      const value = e.target.value;
+                      if (value.startsWith('printer:')) {
+                        setTargetPrinterId(Number(value.slice('printer:'.length)));
+                        setTargetModel('');
+                      } else if (value.startsWith('model:')) {
+                        setTargetPrinterId(null);
+                        setTargetModel(value.slice('model:'.length));
+                      } else {
+                        setTargetPrinterId(null);
+                        setTargetModel('');
+                        setAutoStart(false);
+                      }
                     }}
                   >
                     <option value="">{t('shopee.anyPrinter', 'Assign manually')}</option>
-                    {printerModels.map((pm) => (
-                      <option key={pm} value={pm}>
-                        {t('shopee.anyIdleModel', { defaultValue: 'any idle {{model}}', model: pm })}
-                      </option>
-                    ))}
+                    <optgroup label={t('shopee.anyMachineType', 'Any machine of this type')}>
+                      {printerModels.map((pm) => (
+                        <option key={pm} value={`model:${pm}`}>
+                          {t('shopee.anyIdleModel', { defaultValue: 'any idle {{model}}', model: pm })}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label={t('shopee.specificMachine', 'Specific machine')}>
+                      {(printers ?? []).map((p) => (
+                        <option key={p.id} value={`printer:${p.id}`}>
+                          {p.name}{p.model ? ` (${p.model})` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                   <label
-                    className={`flex items-center gap-1.5 whitespace-nowrap ${targetModel ? 'cursor-pointer' : 'opacity-40'}`}
-                    title={t('shopee.autoStartHint', 'Job starts by itself on a free matching printer (plate-clear setting still applies)')}
+                    className={`flex items-center gap-1.5 whitespace-nowrap ${targetModel || targetPrinterId != null ? 'cursor-pointer' : 'opacity-40'}`}
+                    title={t('shopee.autoStartHint', 'Job starts by itself on the selected printer, or a free printer of the selected type (plate-clear setting still applies)')}
                   >
                     <input
                       type="checkbox"
                       checked={autoStart}
-                      disabled={!targetModel}
+                      disabled={!targetModel && targetPrinterId == null}
                       onChange={(e) => setAutoStart(e.target.checked)}
                       className="w-4 h-4 accent-bambu-green"
                     />
