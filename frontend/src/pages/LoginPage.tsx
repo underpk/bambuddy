@@ -19,18 +19,43 @@ type LoginStep = 'credentials' | '2fa' | 'reset-password';
 const REMEMBER_ME_KEY = 'auth_remember_me';
 const POST_LOGIN_REDIRECT_KEY = 'auth_post_login_redirect';
 
+// Remember Me defaults to ON: without it the JWT lives in sessionStorage only,
+// so closing the installed PWA (or the tab) throws away a still-valid 30-day
+// token and forces a fresh login every launch. The last explicit choice is kept
+// in localStorage so unticking it sticks too.
+const REMEMBER_ME_PREF_KEY = 'auth_remember_me_pref';
+
 function toPersistence(remember: boolean): TokenPersistence {
   return remember ? 'persistent' : 'session';
 }
 
+function loadRememberMePref(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_ME_PREF_KEY) !== '0';
+  } catch (err) {
+    console.warn('loadRememberMePref: localStorage unavailable, defaulting Remember Me to on', err);
+    return true;
+  }
+}
+
+function saveRememberMePref(remember: boolean): void {
+  try {
+    localStorage.setItem(REMEMBER_ME_PREF_KEY, remember ? '1' : '0');
+  } catch (err) {
+    console.warn('saveRememberMePref: localStorage unavailable, preference not persisted', err);
+  }
+}
+
 function consumeSavedRememberMe(): boolean {
   try {
-    const saved = sessionStorage.getItem(REMEMBER_ME_KEY) === '1';
+    const saved = sessionStorage.getItem(REMEMBER_ME_KEY);
     sessionStorage.removeItem(REMEMBER_ME_KEY);
-    return saved;
+    // Key absent => the redirect didn't come from our own OIDC start handler;
+    // fall back to the stored preference rather than silently forcing 'session'.
+    return saved === null ? loadRememberMePref() : saved === '1';
   } catch (err) {
     console.warn('consumeSavedRememberMe: sessionStorage unavailable, Remember Me preference lost across OIDC redirect', err);
-    return false;
+    return loadRememberMePref();
   }
 }
 
@@ -147,7 +172,7 @@ export function LoginPage() {
   const [emailOTPSent, setEmailOTPSent] = useState(false);
   const twoFAInputRef = useRef<HTMLInputElement>(null);
 
-  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberMe, setRememberMe] = useState(loadRememberMePref);
 
   // H-6: Password reset step state
   const [resetToken, setResetToken] = useState('');
@@ -407,12 +432,10 @@ export function LoginPage() {
   const oidcLoginMutation = useMutation({
     mutationFn: (providerId: number) => api.getOIDCAuthorizeUrl(providerId),
     onSuccess: (data) => {
-      if (rememberMe) {
-        try {
-          sessionStorage.setItem(REMEMBER_ME_KEY, '1');
-        } catch (err) {
-          console.warn('setItem auth_remember_me failed, Remember Me will not carry through OIDC redirect', err);
-        }
+      try {
+        sessionStorage.setItem(REMEMBER_ME_KEY, rememberMe ? '1' : '0');
+      } catch (err) {
+        console.warn('setItem auth_remember_me failed, Remember Me will not carry through OIDC redirect', err);
       }
       // Stash the post-login destination from router state so it survives the
       // provider round-trip (window.location.href kills React state). If the
@@ -792,7 +815,10 @@ export function LoginPage() {
               id="remember-me"
               type="checkbox"
               checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
+              onChange={(e) => {
+                setRememberMe(e.target.checked);
+                saveRememberMePref(e.target.checked);
+              }}
               className="h-4 w-4 rounded border-bambu-dark-tertiary bg-bambu-dark-secondary text-bambu-green focus:ring-bambu-green/50 cursor-pointer"
             />
             <label htmlFor="remember-me" className="text-sm text-bambu-gray cursor-pointer">
