@@ -2821,7 +2821,7 @@ function PrinterCard({
   // Size-based styling helpers
   const getImageSize = () => {
     switch (cardSize) {
-      case 1: return 'w-10 h-10';
+      case 1: // S renders the M card, only narrower — share M's sizing.
       case 2: return 'w-14 h-14';
       case 3: return 'w-16 h-16';
       case 4: return 'w-20 h-20';
@@ -2830,7 +2830,7 @@ function PrinterCard({
   };
   const getTitleSize = () => {
     switch (cardSize) {
-      case 1: return 'text-base truncate';
+      case 1:
       case 2: return 'text-lg';
       case 3: return 'text-xl';
       case 4: return 'text-2xl';
@@ -2839,7 +2839,7 @@ function PrinterCard({
   };
   const getSpacing = () => {
     switch (cardSize) {
-      case 1: return 'mb-2';
+      case 1:
       case 2: return 'mb-4';
       case 3: return 'mb-5';
       case 4: return 'mb-6';
@@ -8034,8 +8034,10 @@ export function CustomPrintersPage() {
     const saved = localStorage.getItem('camWallStatusMode');
     return saved === 'off' || saved === 'compact' || saved === 'full' ? saved : 'full';
   });
-  // Derive viewMode from cardSize: S=compact, M/L/XL=expanded
-  const viewMode: ViewMode = cardSize === 1 ? 'compact' : 'expanded';
+  // Every card size renders the expanded card body. S used to be a separate
+  // compact tile you tapped to drill into; it now shows the same design as M
+  // and only differs in how many fit per row (see getGridClasses).
+  const viewMode: ViewMode = 'expanded';
   const [compactDrilldownPrinterId, setCompactDrilldownPrinterId] = useState<number | null>(null);
   const scrollPrinterIntoView = useCallback((printerId: number) => {
     requestAnimationFrame(() => {
@@ -8420,7 +8422,7 @@ export function CustomPrintersPage() {
   // Grid classes based on card size (1=small, 2=medium, 3=large, 4=xl)
   const getGridClasses = () => {
     switch (cardSize) {
-      case 1: return 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'; // S: many small cards
+      case 1: return 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'; // S: M-sized cards, 4 per row
       case 2: return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'; // M: medium cards
       case 3: return 'grid-cols-1 lg:grid-cols-2'; // L: large cards, 2 columns max
       case 4: return 'grid-cols-1'; // XL: single column, full width
