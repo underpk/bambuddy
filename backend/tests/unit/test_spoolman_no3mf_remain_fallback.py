@@ -127,6 +127,75 @@ class TestStorePrintDataNo3mf:
         }
 
     @pytest.mark.asyncio
+    async def test_records_the_tray_the_print_started_on(self):
+        """A print with no 3MF also has no ams_mapping, so the tray in use at
+        the start is the only evidence of which slot it drew from — and without
+        that, the completion path would charge every slot whose remain% moved,
+        including one a spool was merely swapped into (#1269's fault, on this
+        path)."""
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[MagicMock()])
+        db.add = MagicMock()
+        db.commit = AsyncMock()
+
+        printer_manager = MagicMock()
+        printer_manager.get_status.return_value = SimpleNamespace(
+            tray_now=5,
+            raw_data={"ams": [{"id": 1, "tray": [{"id": 1, "tray_uuid": "AAAA", "remain": 80}]}]},
+        )
+
+        mock_settings = MagicMock()
+        mock_path = MagicMock()
+        mock_path.exists.return_value = False
+        mock_settings.base_dir.__truediv__.return_value = mock_path
+
+        with (
+            patch("backend.app.services.spoolman_tracking.app_settings", mock_settings),
+            patch("backend.app.api.routes.settings.get_setting", AsyncMock(return_value="true")),
+        ):
+            await store_print_data(
+                printer_id=1,
+                archive_id=42,
+                file_path="",
+                db=db,
+                printer_manager=printer_manager,
+            )
+
+        assert db.add.call_args.args[0].tray_now_at_start == 5
+
+    @pytest.mark.asyncio
+    async def test_a_printer_that_reports_no_tray_records_none(self):
+        """Nullable on purpose: no answer is not the same as slot 0."""
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[MagicMock()])
+        db.add = MagicMock()
+        db.commit = AsyncMock()
+
+        printer_manager = MagicMock()
+        printer_manager.get_status.return_value = SimpleNamespace(
+            raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_uuid": "AAAA", "remain": 80}]}]},
+        )
+
+        mock_settings = MagicMock()
+        mock_path = MagicMock()
+        mock_path.exists.return_value = False
+        mock_settings.base_dir.__truediv__.return_value = mock_path
+
+        with (
+            patch("backend.app.services.spoolman_tracking.app_settings", mock_settings),
+            patch("backend.app.api.routes.settings.get_setting", AsyncMock(return_value="true")),
+        ):
+            await store_print_data(
+                printer_id=1,
+                archive_id=42,
+                file_path="",
+                db=db,
+                printer_manager=printer_manager,
+            )
+
+        assert db.add.call_args.args[0].tray_now_at_start is None
+
+    @pytest.mark.asyncio
     async def test_no_row_when_no_3mf_and_no_remain_data(self):
         """If the AMS has no slot with valid remain either (e.g. printer
         offline at print start), there's nothing to track. Don't create
@@ -420,6 +489,53 @@ class TestPartialUsageRemainDelta:
             await _report_partial_usage(printer_id=1, tracking=tracking)
 
         client.use_spool.assert_awaited_once_with(7, 200.0)
+
+    @pytest.mark.asyncio
+    async def test_remain_delta_uses_the_spools_own_weight(self):
+        """#3194: the AMS percentage is of this spool, so a 20% drop on a
+        250 g spool of a 1000 g filament is 50 g, not 200 g."""
+        from backend.app.services.spoolman_tracking import _report_partial_usage
+
+        tracking = SimpleNamespace(
+            archive_id=99,
+            filament_usage=None,
+            layer_usage=None,
+            filament_properties=None,
+            ams_trays={"0": {"tray_uuid": "AAAA"}},
+            slot_to_tray=None,
+            tray_remain_start={"0-0": {"remain": 90, "tray_uuid": "AAAA"}},
+        )
+
+        client = AsyncMock()
+        client.get_spool = AsyncMock(return_value={"id": 7, "initial_weight": 250.0, "filament": {"weight": 1000.0}})
+        client.use_spool = AsyncMock()
+
+        printer_manager = MagicMock()
+        printer_manager.get_status.return_value = SimpleNamespace(
+            raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_uuid": "AAAA", "remain": 70}]}]},
+            layer_num=42,
+            total_layers=100,
+        )
+
+        with (
+            patch("backend.app.api.routes.settings.get_setting", AsyncMock(return_value="true")),
+            patch(
+                "backend.app.services.spoolman_tracking._get_spoolman_client_with_fallback",
+                AsyncMock(return_value=client),
+            ),
+            patch(
+                "backend.app.services.spoolman_tracking._get_printer_serial",
+                AsyncMock(return_value="serial"),
+            ),
+            patch(
+                "backend.app.services.spoolman_tracking._resolve_spool_id_via_slot_assignment",
+                AsyncMock(return_value=7),
+            ),
+            patch("backend.app.services.printer_manager.printer_manager", printer_manager),
+        ):
+            await _report_partial_usage(printer_id=1, tracking=tracking)
+
+        client.use_spool.assert_awaited_once_with(7, 50.0)
 
 
 class _AsyncCtx:

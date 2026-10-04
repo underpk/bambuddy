@@ -1,14 +1,30 @@
 import { useState } from 'react';
 import { Settings, ChevronDown, ChevronUp, Flame } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { PrintOptionsProps, PrintOptions as PrintOptionsType, PreheatOverride } from './types';
+import type {
+  PrintOptionsProps,
+  PrintOptions as PrintOptionsType,
+  PreheatOverride,
+  CalibrationMode,
+} from './types';
+import {
+  CALIBRATION_MODES,
+  CALIBRATION_MODE_ACTIVE,
+  CALIBRATION_MODE_INACTIVE,
+} from '../../utils/calibrationMode';
+import { MAX_CHAMBER_TEMP_C } from '../../utils/printer';
 
 type OptionConfig = {
   key: keyof PrintOptionsType;
   label: string;
   desc: string;
   dualNozzleOnly?: boolean;
+  /** Tri-state (off/on/auto) rather than a plain on/off pair. */
+  tristate?: boolean;
 };
+
+// On/off options render as the same button pair, minus the "auto" choice.
+const BOOLEAN_MODES = ['off', 'on'] as const;
 
 /**
  * Print options toggle panel with collapsible UI.
@@ -27,18 +43,24 @@ export function PrintOptionsPanel({
   // Labels/descriptions reuse the settings.default* namespace — identical strings,
   // already translated across all locales. Only nozzle_offset_cali is new (#1682).
   const printOptionsConfig: OptionConfig[] = [
-    { key: 'bed_levelling', label: t('settings.defaultBedLevelling'), desc: t('settings.defaultBedLevellingDesc') },
-    { key: 'flow_cali', label: t('settings.defaultFlowCali'), desc: t('settings.defaultFlowCaliDesc') },
+    { key: 'bed_levelling', label: t('settings.defaultBedLevelling'), desc: t('settings.defaultBedLevellingDesc'), tristate: true },
+    { key: 'flow_cali', label: t('settings.defaultFlowCali'), desc: t('settings.defaultFlowCaliDesc'), tristate: true },
     { key: 'vibration_cali', label: t('settings.defaultVibrationCali'), desc: t('settings.defaultVibrationCaliDesc') },
     { key: 'layer_inspect', label: t('settings.defaultLayerInspect'), desc: t('settings.defaultLayerInspectDesc') },
     { key: 'timelapse', label: t('settings.defaultTimelapse'), desc: t('settings.defaultTimelapseDesc') },
-    { key: 'nozzle_offset_cali', label: t('settings.defaultNozzleOffsetCali'), desc: t('settings.defaultNozzleOffsetCaliDesc'), dualNozzleOnly: true },
+    { key: 'nozzle_offset_cali', label: t('settings.defaultNozzleOffsetCali'), desc: t('settings.defaultNozzleOffsetCaliDesc'), dualNozzleOnly: true, tristate: true },
+    // Post-print outcome confirmation (#1898) — same settings.default* reuse.
+    { key: 'confirm_outcome', label: t('settings.defaultConfirmOutcome'), desc: t('settings.defaultConfirmOutcomeDesc') },
   ];
 
   const visibleOptions = printOptionsConfig.filter(o => !o.dualNozzleOnly || showDualNozzleOptions);
 
-  const handleToggle = (key: keyof PrintOptionsType) => {
-    onChange({ ...options, [key]: !options[key] });
+  const handleToggle = (key: keyof PrintOptionsType, value: boolean) => {
+    onChange({ ...options, [key]: value });
+  };
+
+  const handleCalibrationMode = (key: keyof PrintOptionsType, mode: CalibrationMode) => {
+    onChange({ ...options, [key]: mode });
   };
 
   const handlePreheatOverride = (next: PreheatOverride) => {
@@ -60,7 +82,7 @@ export function PrintOptionsPanel({
     if (Number.isNaN(parsed)) return;
     onChange({
       ...options,
-      preheat_chamber_target_override: Math.max(0, Math.min(60, parsed)),
+      preheat_chamber_target_override: Math.max(0, Math.min(MAX_CHAMBER_TEMP_C, parsed)),
     });
   };
 
@@ -81,26 +103,56 @@ export function PrintOptionsPanel({
       </button>
       {isExpanded && (
         <div className="mt-2 bg-bambu-dark rounded-lg p-3 space-y-2">
-          {visibleOptions.map(({ key, label, desc }) => (
-            <label key={key} className="flex items-center justify-between cursor-pointer group">
-              <div>
-                <span className="text-sm text-white">{label}</span>
-                <p className="text-xs text-bambu-gray">{desc}</p>
+          {visibleOptions.map(({ key, label, desc, tristate }) =>
+            tristate ? (
+              <div key={key} className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-sm text-white">{label}</span>
+                  <p className="text-xs text-bambu-gray">{desc}</p>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {CALIBRATION_MODES.map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => handleCalibrationMode(key, mode)}
+                      className={`px-2.5 py-1 text-xs rounded transition-colors ${
+                        options[key as 'bed_levelling'] === mode
+                          ? CALIBRATION_MODE_ACTIVE[mode]
+                          : CALIBRATION_MODE_INACTIVE
+                      }`}
+                    >
+                      {t(`settings.calibrationMode_${mode}`)}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div
-                className={`relative w-10 h-5 rounded-full transition-colors ${
-                  options[key as 'bed_levelling'] ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'
-                }`}
-                onClick={() => handleToggle(key)}
-              >
-                <div
-                  className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-                    options[key as 'bed_levelling'] ? 'translate-x-5' : 'translate-x-0.5'
-                  }`}
-                />
+            ) : (
+              <div key={key} className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-sm text-white">{label}</span>
+                  <p className="text-xs text-bambu-gray">{desc}</p>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {BOOLEAN_MODES.map((mode) => {
+                    const active = (options[key as 'vibration_cali'] ? 'on' : 'off') === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => handleToggle(key, mode === 'on')}
+                        className={`px-2.5 py-1 text-xs rounded transition-colors ${
+                          active ? CALIBRATION_MODE_ACTIVE[mode] : CALIBRATION_MODE_INACTIVE
+                        }`}
+                      >
+                        {t(`settings.calibrationMode_${mode}`)}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </label>
-          ))}
+            ),
+          )}
 
           {/* Preheat / heat-soak per-item override (#1468). Defaults to
               'inherit' which means the global Settings → Workflow toggle
@@ -139,7 +191,7 @@ export function PrintOptionsPanel({
                 <input
                   type="number"
                   min={0}
-                  max={60}
+                  max={MAX_CHAMBER_TEMP_C}
                   step={1}
                   value={options.preheat_chamber_target_override ?? ''}
                   onChange={(e) => handlePreheatTarget(e.target.value)}
@@ -147,6 +199,16 @@ export function PrintOptionsPanel({
                   className="w-16 px-2 py-1 bg-bambu-dark-tertiary border border-bambu-dark-tertiary rounded text-white text-xs text-right focus:outline-none focus:border-bambu-green"
                 />
               </div>
+            )}
+            {/* A typed 0 and a derived 0 do different things (#3041): the
+                first is a request for a bed-only preheat and still runs the
+                soak, the second means no material here wants a chamber and
+                skips the stage. Nothing in the field said so, and a user
+                reaching for 0 to switch preheat off got the delay instead. */}
+            {options.preheat_override !== 'off' && (
+              <p className="text-[11px] text-bambu-gray mt-1">
+                {t('settings.preheatTargetOverrideHelp', '0 heats the bed and runs the soak without the chamber. Leave blank and a print with no chamber requirement skips preheat entirely.')}
+              </p>
             )}
           </div>
         </div>
