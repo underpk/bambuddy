@@ -41,6 +41,136 @@ class TestSettingsAPI:
         assert isinstance(result["auto_archive"], bool)
         assert isinstance(result["currency"], str)
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unset_temp_alarm_reads_back_as_null(self, async_client: AsyncClient, db_session):
+        """#2905: ams_temp_alarm is nullable, and settings storage stringifies
+        None to the literal "None".
+
+        Putting it in the plain float-cast list would make float("None") raise
+        inside the response builder and take the whole settings response with it
+        — every unrelated setting on the page included.
+        """
+        from backend.app.models.settings import Settings
+
+        db_session.add(Settings(key="ams_temp_alarm", value="None"))
+        await db_session.commit()
+
+        response = await async_client.get("/api/v1/settings/")
+
+        assert response.status_code == 200
+        assert response.json()["ams_temp_alarm"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("key", "default"),
+        [
+            ("ambient_drying_sustained_minutes", 0),
+            ("queue_keep_warm_bed_temp", 90),
+            ("default_filament_cost", 25.0),
+        ],
+    )
+    async def test_unparseable_number_setting_reads_back_as_the_default(
+        self, async_client: AsyncClient, db_session, key, default
+    ):
+        """A numeric row holding "None" (an old null save) or any other
+        unparseable value must fall back to the default, not make int()/float()
+        raise inside the response builder and take every setting with it."""
+        from backend.app.models.settings import Settings
+
+        db_session.add(Settings(key=key, value="None"))
+        await db_session.commit()
+
+        response = await async_client.get("/api/v1/settings/")
+
+        assert response.status_code == 200
+        assert response.json()[key] == default
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("key", ["ambient_drying_sustained_minutes", "default_filament_cost", "auto_archive"])
+    async def test_null_for_a_typed_setting_is_refused_and_not_stored(self, async_client: AsyncClient, key):
+        """A null for a boolean or numeric setting would be stored as the literal
+        "None". The whole request is refused, so a valid field sent alongside it
+        is not half-applied either."""
+        before = (await async_client.get("/api/v1/settings/")).json()
+        assert before["currency"] != "EUR"
+
+        response = await async_client.put("/api/v1/settings/", json={key: None, "currency": "EUR"})
+
+        assert response.status_code == 422
+        assert key in response.json()["detail"]
+        after = (await async_client.get("/api/v1/settings/")).json()
+        assert after[key] == before[key]
+        assert after["currency"] == before["currency"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_set_temp_alarm_reads_back_as_a_float(self, async_client: AsyncClient, db_session):
+        from backend.app.models.settings import Settings
+
+        db_session.add(Settings(key="ams_temp_alarm", value="45"))
+        await db_session.commit()
+
+        response = await async_client.get("/api/v1/settings/")
+
+        assert response.status_code == 200
+        assert response.json()["ams_temp_alarm"] == 45.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_malformed_temp_alarm_does_not_break_the_response(self, async_client: AsyncClient, db_session):
+        """A hand-edited or half-written value must degrade to "unset" rather
+        than making the settings page unreachable."""
+        from backend.app.models.settings import Settings
+
+        db_session.add(Settings(key="ams_temp_alarm", value="warm"))
+        await db_session.commit()
+
+        response = await async_client.get("/api/v1/settings/")
+
+        assert response.status_code == 200
+        assert response.json()["ams_temp_alarm"] is None
+        assert "currency" in response.json(), "the rest of the page still renders"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_temp_alarm_survives_a_set_then_clear_round_trip(self, async_client: AsyncClient):
+        """The path the settings page actually takes, end to end (#2905).
+
+        The tests above seed rows directly, which pins the read but not the
+        convention the whole design rests on: clearing the field sends an
+        explicit ``null``, ``update_settings`` stores that as the literal
+        string ``"None"``, and the response builder has to turn it back into
+        ``None``. A regression anywhere along that chain would leave a cleared
+        threshold reading back as the old number, and no test above would fail.
+        """
+        from sqlalchemy import select
+
+        # Imported here, not at module scope: the async_client fixture patches
+        # core.database.async_session onto the test engine, so a name bound at
+        # import time would point at the real app database and find nothing.
+        from backend.app.core.database import async_session
+        from backend.app.models.settings import Settings
+
+        response = await async_client.put("/api/v1/settings/", json={"ams_temp_alarm": 45})
+        assert response.status_code == 200
+        assert response.json()["ams_temp_alarm"] == 45.0
+        assert (await async_client.get("/api/v1/settings/")).json()["ams_temp_alarm"] == 45.0
+
+        response = await async_client.put("/api/v1/settings/", json={"ams_temp_alarm": None})
+        assert response.status_code == 200
+        assert response.json()["ams_temp_alarm"] is None
+        assert (await async_client.get("/api/v1/settings/")).json()["ams_temp_alarm"] is None
+
+        # Pin the stored form too — the fallback in _resolve_temp_alarm_threshold
+        # is written against this exact string, so a storage change that silently
+        # switched to "" or NULL would break the alarm rather than this test.
+        async with async_session() as db:
+            row = (await db.execute(select(Settings).where(Settings.key == "ams_temp_alarm"))).scalar_one()
+        assert row.value == "None"
+
     # ========================================================================
     # Update settings
     # ========================================================================
@@ -485,8 +615,9 @@ class TestSettingsAPI:
         response = await async_client.get("/api/v1/settings/")
         result = response.json()
 
-        assert result["default_bed_levelling"] is True
-        assert result["default_flow_cali"] is False
+        # bed_levelling / flow_cali are tri-state, defaulting to "auto".
+        assert result["default_bed_levelling"] == "auto"
+        assert result["default_flow_cali"] == "auto"
         assert result["default_vibration_cali"] is True
         assert result["default_layer_inspect"] is False
         assert result["default_timelapse"] is False
@@ -494,12 +625,12 @@ class TestSettingsAPI:
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_update_default_print_options(self, async_client: AsyncClient):
-        """Verify default print options can be updated."""
+        """Verify default print options can be updated (tri-state + booleans)."""
         response = await async_client.put(
             "/api/v1/settings/",
             json={
-                "default_bed_levelling": False,
-                "default_flow_cali": True,
+                "default_bed_levelling": "off",
+                "default_flow_cali": "on",
                 "default_vibration_cali": False,
                 "default_layer_inspect": True,
                 "default_timelapse": True,
@@ -508,11 +639,28 @@ class TestSettingsAPI:
 
         assert response.status_code == 200
         result = response.json()
-        assert result["default_bed_levelling"] is False
-        assert result["default_flow_cali"] is True
+        assert result["default_bed_levelling"] == "off"
+        assert result["default_flow_cali"] == "on"
         assert result["default_vibration_cali"] is False
         assert result["default_layer_inspect"] is True
         assert result["default_timelapse"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_default_print_options_legacy_bool_coerced(self, async_client: AsyncClient):
+        """Old clients sending booleans for the tri-state options still work.
+
+        The TriState validator maps true->"on", false->"off" on input so a
+        pre-upgrade frontend never writes an invalid value.
+        """
+        response = await async_client.put(
+            "/api/v1/settings/",
+            json={"default_bed_levelling": False, "default_flow_cali": True},
+        )
+        assert response.status_code == 200
+        result = response.json()
+        assert result["default_bed_levelling"] == "off"
+        assert result["default_flow_cali"] == "on"
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -521,14 +669,14 @@ class TestSettingsAPI:
         await async_client.put(
             "/api/v1/settings/",
             json={
-                "default_bed_levelling": False,
+                "default_bed_levelling": "on",
                 "default_timelapse": True,
             },
         )
 
         response = await async_client.get("/api/v1/settings/")
         result = response.json()
-        assert result["default_bed_levelling"] is False
+        assert result["default_bed_levelling"] == "on"
         assert result["default_timelapse"] is True
 
     @pytest.mark.asyncio
@@ -539,21 +687,21 @@ class TestSettingsAPI:
         await async_client.put(
             "/api/v1/settings/",
             json={
-                "default_bed_levelling": False,
-                "default_flow_cali": True,
+                "default_bed_levelling": "off",
+                "default_flow_cali": "on",
             },
         )
 
         # Update only one
         response = await async_client.put(
             "/api/v1/settings/",
-            json={"default_bed_levelling": True},
+            json={"default_bed_levelling": "auto"},
         )
 
         assert response.status_code == 200
         result = response.json()
-        assert result["default_bed_levelling"] is True
-        assert result["default_flow_cali"] is True  # Should remain from previous update
+        assert result["default_bed_levelling"] == "auto"
+        assert result["default_flow_cali"] == "on"  # Should remain from previous update
 
     # ========================================================================
     # Home Assistant environment variable tests

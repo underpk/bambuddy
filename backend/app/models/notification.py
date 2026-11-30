@@ -59,6 +59,11 @@ class NotificationProvider(Base):
     # Provider-specific configuration stored as JSON string
     config = Column(Text, nullable=False)
 
+    # Attach a camera snapshot when one was captured for the event. Defaults
+    # True so ntfy/Pushover/Telegram/Discord keep behaving as they always
+    # did; this is the opt-out for whoever doesn't want it.
+    attach_photo = Column(Boolean, default=True)
+
     # Event triggers - print lifecycle
     on_print_start = Column(Boolean, default=False)
     on_print_complete = Column(Boolean, default=True)
@@ -66,6 +71,7 @@ class NotificationProvider(Base):
     on_print_stopped = Column(Boolean, default=True)  # User cancelled/stopped print
     on_print_progress = Column(Boolean, default=False)  # 25%, 50%, 75% milestones
     on_print_missing_spool_assignment = Column(Boolean, default=False)  # Print started with unassigned required tray(s)
+    on_billing_charge_failed = Column(Boolean, default=True)  # A completed/stopped print could not be charged
 
     # Event triggers - printer status
     on_printer_offline = Column(Boolean, default=False)
@@ -77,17 +83,46 @@ class NotificationProvider(Base):
     # Event triggers - AMS environmental alarms (regular AMS with 4 slots)
     on_ams_humidity_high = Column(Boolean, default=False)  # AMS humidity above threshold
     on_ams_temperature_high = Column(Boolean, default=False)  # AMS temperature above threshold
+    # Auto-drying gave up on a unit (#2770). Defaults True: it reports that
+    # Bambuddy has stopped acting, which nothing else in the UI would say.
+    on_ams_drying_suspended = Column(Boolean, default=True)
 
     # Event triggers - AMS-HT environmental alarms (single slot heated AMS)
     on_ams_ht_humidity_high = Column(Boolean, default=False)  # AMS-HT humidity above threshold
     on_ams_ht_temperature_high = Column(Boolean, default=False)  # AMS-HT temperature above threshold
 
+    # Event triggers - Home Assistant sensors bound to a printer (#1148)
+    on_ha_sensor_alert = Column(Boolean, default=False)  # Bound HA sensor entered its alert state
+
+    # Event triggers - Home Assistant sensors bound to a storage location (#2824)
+    # Its own column rather than reusing on_ha_sensor_alert above: that one can
+    # be scoped to a single printer, and a location alert has no printer to
+    # scope by, so sharing it would leak drybox alerts to a provider narrowed
+    # to one printer's sensors.
+    on_location_ha_sensor_alert = Column(Boolean, default=False)
+
     # Event triggers - Build plate detection
     on_plate_not_empty = Column(Boolean, default=True)  # Objects detected on plate before print
+    # Off by default: fires after every print, alongside the print-complete alert (#2525)
+    on_plate_clear_required = Column(Boolean, default=False)  # Print ended, queue gated until plate is confirmed clear
+
+    # Print asked for an outcome verdict (#1898). Defaults ON: it only ever
+    # fires for prints where the user opted in per-job, so the provider-level
+    # toggle exists to silence a channel, not to enable the feature.
+    on_print_confirm_request = Column(Boolean, default=True)
+    # How a Telegram provider collects that verdict (#3046): inline URL
+    # buttons ("buttons", the original behaviour), a thumbs-up/down reaction
+    # on the message ("reactions"), or both. Reactions need no inbound
+    # connectivity — the poller fetches them — so they work without an
+    # external_url. Ignored for every other provider type.
+    telegram_verdict_mode = Column(String(16), default="buttons")
 
     # Event triggers - Bed cooled after print
     on_bed_cooled = Column(Boolean, default=False)  # Bed cooled below threshold after print
     on_first_layer_complete = Column(Boolean, default=False)  # First layer finished printing
+    # Messages another application sends through Bambuddy (POST /notifications/app-message),
+    # e.g. Bambuddy Orders' "an order needs you". Off by default: nothing new arrives on upgrade.
+    on_app_message = Column(Boolean, default=False)
 
     # Event triggers - Inventory stock alerts
     on_stock_reorder_alert = Column(Boolean, default=False)  # SKU hits reorder point
@@ -127,3 +162,38 @@ class NotificationProvider(Base):
     printer = relationship("Printer", back_populates="notification_providers")
     logs = relationship("NotificationLog", back_populates="provider", cascade="all, delete-orphan")
     digest_queue = relationship("NotificationDigestQueue", back_populates="provider", cascade="all, delete-orphan")
+    # ORM-level cascade like the two above: SQLite ships with foreign keys
+    # off, so the column's ON DELETE CASCADE alone would leave rows behind.
+    pending_verdicts = relationship("TelegramPendingVerdict", back_populates="provider", cascade="all, delete-orphan")
+
+
+class TelegramPendingVerdict(Base):
+    """A Telegram outcome prompt still waiting for a thumbs-up/down reaction (#3046).
+
+    One row per delivered ``print_confirm_request`` message on a provider in
+    "reactions" or "both" mode. The reaction poller matches incoming
+    ``message_reaction`` updates against (provider, chat, message) and deletes
+    the row once a verdict landed; rows older than a week are pruned.
+    """
+
+    __tablename__ = "telegram_pending_verdicts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider_id = Column(Integer, ForeignKey("notification_providers.id", ondelete="CASCADE"), nullable=False)
+    chat_id = Column(String(64), nullable=False)
+    message_id = Column(Integer, nullable=False)
+    archive_id = Column(Integer, ForeignKey("print_archives.id", ondelete="CASCADE"), nullable=False)
+    # The archive's confirm_token when the prompt went out. A reaction counts
+    # only while that is still the archive's live token, i.e. exactly as long
+    # as the prompt's one-tap links would: a reprint clears the token, so an
+    # earlier run's message can no longer answer the new run.
+    confirm_token = Column(String(64), nullable=True)
+    # sendPhoto messages carry the prompt as a caption, which is edited with a
+    # different Bot API method than a plain text message.
+    has_caption = Column(Boolean, default=False)
+    # The Markdown we sent, so the confirmation edit can append to it — the
+    # reaction update does not carry the message body.
+    message_text = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    provider = relationship("NotificationProvider", back_populates="pending_verdicts")
