@@ -356,3 +356,34 @@ async def test_check_for_update_includes_available_versions():
     assert result["available_versions"][0]["file_available"] is True
     assert result["available_versions"][1]["file_available"] is False
     assert result["available_versions"][1]["download_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_latest_prefers_download_page_when_wiki_lags():
+    """H2S: download page has 01.03.00.00 while the wiki still tops out at 01.02.00.00."""
+    svc = FirmwareCheckService()
+    dl = [
+        FirmwareVersion(version="01.03.00.00", download_url="https://cdn/h2s-0103.zip"),
+        FirmwareVersion(version="01.02.00.00", download_url="https://cdn/h2s-0102.zip"),
+    ]
+    with (
+        patch.object(svc, "_fetch_version_from_wiki", AsyncMock(return_value="01.02.00.00")),
+        patch.object(svc, "_fetch_all_versions_from_download_page", AsyncMock(return_value=dl)),
+    ):
+        latest = await svc._fetch_firmware_versions("h2s")
+    assert latest.version == "01.03.00.00"
+    assert latest.download_url == "https://cdn/h2s-0103.zip"
+
+
+@pytest.mark.asyncio
+async def test_latest_wiki_only_release_has_no_download_url():
+    """X2D: wiki lists 01.03.00.00 before its offline file is published."""
+    svc = FirmwareCheckService()
+    dl = [FirmwareVersion(version="01.02.00.00", download_url="https://cdn/x2d-0102.zip")]
+    with (
+        patch.object(svc, "_fetch_version_from_wiki", AsyncMock(return_value="01.03.00.00")),
+        patch.object(svc, "_fetch_all_versions_from_download_page", AsyncMock(return_value=dl)),
+    ):
+        latest = await svc._fetch_firmware_versions("x2d")
+    assert latest.version == "01.03.00.00"
+    assert latest.download_url == ""

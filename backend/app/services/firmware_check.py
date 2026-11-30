@@ -431,31 +431,39 @@ class FirmwareCheckService:
         return versions[0] if versions else None
 
     async def _fetch_firmware_versions(self, api_key: str) -> FirmwareVersion | None:
-        """Fetch firmware version info, using wiki as primary source and download page as fallback."""
-        # Try wiki first (always has the latest version)
+        """Fetch the newest firmware version, merging the wiki and the download page.
+
+        Either source can lag the other: the wiki sometimes lists a release
+        before its offline file is published (X2D 01.03.00.00), and sometimes
+        the download page has a release the wiki hasn't documented yet (H2S
+        01.03.00.00). Take the newest version seen in either, and attach the
+        download URL whenever the download page has a file for that version.
+        """
         wiki_version = await self._fetch_version_from_wiki(api_key)
+        download_versions = await self._fetch_all_versions_from_download_page(api_key)
+        by_version = {v.version: v for v in download_versions if v.version}
 
-        # Try download page (has download URLs, may lag behind wiki)
-        download_info = await self._fetch_from_download_page(api_key)
-
+        candidates = set(by_version)
         if wiki_version:
-            # Wiki has the latest version — use it, attach download URL if available
-            download_url = ""
-            release_notes = None
-            if download_info and download_info.version == wiki_version:
-                download_url = download_info.download_url
-                release_notes = download_info.release_notes
-            return FirmwareVersion(
-                version=wiki_version,
-                download_url=download_url,
-                release_notes=release_notes,
-            )
+            candidates.add(wiki_version)
+        if not candidates:
+            logger.warning("Could not fetch firmware info for %s from wiki or download page", api_key)
+            return None
 
-        if download_info:
-            return download_info
+        def sort_key(v: str) -> tuple[int, ...]:
+            try:
+                return self._version_tuple(v)
+            except ValueError:
+                return (0,)
 
-        logger.warning("Could not fetch firmware info for %s from wiki or download page", api_key)
-        return None
+        newest = max(candidates, key=sort_key)
+        info = by_version.get(newest)
+        return FirmwareVersion(
+            version=newest,
+            download_url=info.download_url if info else "",
+            release_notes=info.release_notes if info else None,
+            release_time=info.release_time if info else None,
+        )
 
     async def get_latest_version(self, model: str) -> FirmwareVersion | None:
         """

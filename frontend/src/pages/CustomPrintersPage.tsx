@@ -100,7 +100,7 @@ import { FileManagerModal } from '../components/FileManagerModal';
 import { EmbeddedCameraViewer } from '../components/EmbeddedCameraViewer';
 import { CameraWall } from '../components/CameraWall';
 import { MQTTDebugModal } from '../components/MQTTDebugModal';
-import { HMSErrorModal, filterKnownHMSErrors } from '../components/HMSErrorModal';
+import { HMSErrorModal, HMSActionPrompt, filterKnownHMSErrors } from '../components/HMSErrorModal';
 import { PrinterQueueWidget } from '../components/PrinterQueueWidget';
 import { AMSHistoryModal } from '../components/AMSHistoryModal';
 import { AmsBackupModal } from '../components/AmsBackupModal';
@@ -3567,6 +3567,10 @@ function PrinterCard({
           </>
         ) : status?.connected && (
           <>
+            {/* Pending printer prompt (e.g. "filament extruded?") with one-tap answers */}
+            {status.hms_errors && status.hms_errors.length > 0 && (
+              <HMSActionPrompt errors={status.hms_errors} printerId={printer.id} hasPermission={hasPermission} />
+            )}
             {/* Compact: Simple status bar */}
             {viewMode === 'compact' ? (
               (() => {

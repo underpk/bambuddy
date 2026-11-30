@@ -1104,3 +1104,108 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
     </div>
   );
 }
+
+// Actions the printer handles on its own screen — the backend accepts them as
+// no-ops, so they make no sense as one-tap buttons on the card.
+const UI_ONLY_HMS_ACTIONS = new Set([
+  'CHECK_ASSISTANT',
+  'JUMP_TO_LIVEVIEW',
+  'OK_JUMP_RACK',
+  'REMOVE_CLOSE_BTN',
+  'LOAD_VIRTUAL_TRAY',
+  'CANCLE',
+  'DBL_CHECK_CANCEL',
+]);
+
+interface HMSActionPromptProps {
+  errors: HMSError[];
+  printerId: number;
+  hasPermission: (permission: Permission) => boolean;
+}
+
+/**
+ * Inline card banner that mirrors the printer's LCD dialog (e.g. "Has the
+ * filament been extruded?" after loading filament) with its buttons, so the
+ * user can answer from the app without opening the HMS modal — which on
+ * mobile is buried behind the info popover.
+ */
+export function HMSActionPrompt({ errors, printerId, hasPermission }: HMSActionPromptProps) {
+  const { t } = useTranslation();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+
+  const actionMutation = useMutation({
+    mutationFn: (data: { action: string; print_error: string; job_id: string | null }) =>
+      api.executeHMSAction(printerId, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['printerStatus', printerId] });
+      showToast(t('hmsErrors.actionSuccess', 'Action sent to printer'), 'success');
+    },
+    onError: (error: Error) => {
+      showToast(`${t('hmsErrors.actionFailed', 'Failed to send action')}: ${error.message}`, 'error');
+    },
+  });
+
+  const prompts = filterKnownHMSErrors(errors)
+    .map((error) => ({
+      error,
+      actions: (error.actions ?? []).filter((a) => !UI_ONLY_HMS_ACTIONS.has(a)),
+    }))
+    .filter((p) => p.actions.length > 0);
+
+  if (prompts.length === 0) return null;
+  const canControl = hasPermission('printers:control');
+
+  return (
+    <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
+      {prompts.map(({ error, actions }) => {
+        const codeNum = parseInt(error.code.replace('0x', ''), 16) || 0;
+        const shortCode = getShortCode(error.attr, codeNum);
+        const printError = error.full_code || shortCode.replace('_', '');
+        const description = ERROR_DESCRIPTIONS[shortCode] ?? t('hmsErrors.unknownCode');
+        return (
+          <div
+            key={printError}
+            className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-2.5"
+            data-testid="hms-action-prompt"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-status-warning flex-shrink-0 mt-0.5" />
+              <p className="text-xs text-white/90 leading-snug">
+                <span className="font-mono text-status-warning mr-1">[{shortCode.replace('_', '-')}]</span>
+                {description}
+              </p>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {actions.map((action, i) => {
+                const pending =
+                  actionMutation.isPending &&
+                  actionMutation.variables?.action === action &&
+                  actionMutation.variables?.print_error === printError;
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() =>
+                      actionMutation.mutate({ action, print_error: printError, job_id: error.job_id ?? null })
+                    }
+                    disabled={!canControl || actionMutation.isPending}
+                    title={!canControl ? t('printers.permission.noControl') : undefined}
+                    className={`flex flex-1 min-w-[8rem] items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                      i === 0
+                        ? 'bg-bambu-green text-white hover:bg-bambu-green/80 active:bg-bambu-green/70'
+                        : 'bg-white/10 text-white border border-white/20 hover:bg-white/20 active:bg-white/30'
+                    }`}
+                  >
+                    {pending && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {t(`hmsErrors.actions.${action}`, action)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
