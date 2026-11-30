@@ -407,7 +407,7 @@ export function HMSActionPrompt({ errors, printerId, hasPermission }: HMSActionP
         const codeNum = parseInt(error.code.replace('0x', ''), 16) || 0;
         const shortCode = getShortCode(error.attr, codeNum);
         const printError = error.full_code || shortCode.replace('_', '');
-        const description = ERROR_DESCRIPTIONS[shortCode] ?? t('hmsErrors.unknownCode');
+        const description = error.description || t('hmsErrors.unknownCode');
         return (
           <div
             key={printError}
